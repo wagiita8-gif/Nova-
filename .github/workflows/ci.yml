@@ -1,0 +1,26 @@
+name: NOVA CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install and check backend
+        working-directory: core
+        run: |
+          npm install
+          for file in src/*.js src/platforms/*.js; do node --check "$file"; done
+      - name: Install and build dashboard
+        working-directory: dashboard
+        run: |
+          npm install
+          npm run build
