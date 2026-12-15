@@ -1,10 +1,8 @@
-
-
-name: Unzip Nova
+name: Unzip uploads
 on:
   workflow_dispatch:
   push:
-    paths: ["nova.zip"]
+    paths: ["*.zip"]
 permissions:
   contents: write
 jobs:
@@ -12,15 +10,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip, commit, push
+      - name: Unzip any zip in repo root
         run: |
-          if [ ! -f nova.zip ]; then echo "no zip, skipping"; exit 0; fi
-          unzip -q -o nova.zip -d /tmp/nova
-          ls -R /tmp/nova
-          cp -r /tmp/nova/nova/. .
-          rm nova.zip
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then echo "no zip found"; exit 0; fi
+          for z in "${zips[@]}"; do
+            rm -rf /tmp/x && mkdir /tmp/x
+            unzip -q -o "$z" -d /tmp/x
+            if [ "$(ls /tmp/x | wc -l)" -eq 1 ] && [ -d "/tmp/x/$(ls /tmp/x)" ]; then
+              cp -r "/tmp/x/$(ls /tmp/x)/." .
+            else
+              cp -r /tmp/x/. .
+            fi
+            git rm -q -f "$z" 2>/dev/null || rm -f "$z"
+          done
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git add -A
-          git commit -m "Unzip Nova update" || exit 0
+          git commit -m "Unzip upload" || exit 0
           git push
