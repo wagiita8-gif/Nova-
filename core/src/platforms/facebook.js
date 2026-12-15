@@ -1,15 +1,16 @@
 // Facebook Page adapter using Meta's Graph API.
-// Needs FB_PAGE_ID and FB_PAGE_TOKEN (a Page access token that can post).
+// Page-only adapter. Explicit opt-in prevents accidentally posting to a Page when the intended destination is a personal profile.
+// Needs FB_DESTINATION=page, FB_PAGE_ID and FB_PAGE_TOKEN.
 const VERSION = process.env.FB_API_VERSION || "v21.0";
 
 export default {
   name: "facebook",
   mode: "api",
-  enabled: () => !!(process.env.FB_PAGE_ID && process.env.FB_PAGE_TOKEN),
+  enabled: () => process.env.FB_DESTINATION === "page" && !!(process.env.FB_PAGE_ID && process.env.FB_PAGE_TOKEN),
 
   async post(item) {
     if (!this.enabled()) {
-      return { ok: false, note: "Facebook not configured (set FB_PAGE_ID and FB_PAGE_TOKEN)" };
+      return { ok: false, note: "Facebook Page publishing is disabled. Set FB_DESTINATION=page only if a Page is the intended destination, plus FB_PAGE_ID and FB_PAGE_TOKEN." };
     }
     const message = [item.caption, (item.hashtags || []).join(" ")].filter(Boolean).join("\n\n");
     const res = await fetch(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/feed`, {
