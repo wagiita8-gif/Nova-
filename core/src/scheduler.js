@@ -148,7 +148,7 @@ export async function approveAndSchedule(item) {
   for (const platform of item.platforms || []) {
     const config = settings.platforms[platform];
     if (!config?.enabled || !config.times?.length || !platforms[platform]?.enabled()) {
-      jobs.push({ platform, scheduled: false, note: "No active schedule configured" });
+      jobs.push({ platform, scheduled: false, note: !platforms[platform]?.enabled() ? "Publishing adapter is not connected" : "No active schedule configured" });
       continue;
     }
     const now = DateTime.now().setZone(settings.timezone);
