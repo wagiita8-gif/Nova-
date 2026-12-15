@@ -18,7 +18,11 @@ let timer;
 
 export async function getScheduleSettings() {
   const saved = await load("schedule_settings", DEFAULTS);
-  return { ...DEFAULTS, ...saved, platforms: { ...DEFAULTS.platforms, ...(saved.platforms || {}) } };
+  const merged = { ...DEFAULTS, ...saved, platforms: { ...DEFAULTS.platforms, ...(saved.platforms || {}) } };
+  for (const [name, adapter] of Object.entries(platforms)) {
+    if (!adapter.enabled()) merged.platforms[name] = { ...merged.platforms[name], enabled: false };
+  }
+  return merged;
 }
 
 export async function setScheduleSettings(input = {}) {
@@ -143,7 +147,7 @@ export async function approveAndSchedule(item) {
   const jobs = [];
   for (const platform of item.platforms || []) {
     const config = settings.platforms[platform];
-    if (!config?.enabled || !config.times?.length) {
+    if (!config?.enabled || !config.times?.length || !platforms[platform]?.enabled()) {
       jobs.push({ platform, scheduled: false, note: "No active schedule configured" });
       continue;
     }
