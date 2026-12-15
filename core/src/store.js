@@ -1,20 +1,42 @@
 import pg from "pg";
 
-// Neon Postgres. Everything is stored as JSON in one tiny table.
 let pool;
 let ready;
 
 function init() {
   if (!ready) {
+    if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
     pool = new pg.Pool({
       connectionString: process.env.DATABASE_URL,
       ssl: { rejectUnauthorized: false },
+      max: 5,
     });
     ready = pool.query(
       "create table if not exists kv (name text primary key, data jsonb not null)"
     );
   }
   return ready;
+}
+
+export async function query(text, params = []) {
+  await init();
+  return pool.query(text, params);
+}
+
+export async function withTransaction(fn) {
+  await init();
+  const client = await pool.connect();
+  try {
+    await client.query("begin");
+    const result = await fn(client);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function load(name, fallback) {

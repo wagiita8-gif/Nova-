@@ -23,9 +23,10 @@ npm run dev
 ```
 Set `VITE_API` if the core is not on localhost:3001.
 
-## Status (v0.1)
-- Working: idea generation, approval queue, auto-approve switch, kill switch, activity log, chat
-- Stubs: the four platform adapters (TikTok, Facebook, Instagram, YouTube) only return "not implemented". The mouse/screen-vision part is the next big piece and lives in the APK.
+## Status
+- Working in the original release: idea generation, approval queue, auto-approve switch, kill switch, activity log, chat.
+- Added in this update: independent platform schedules, one-day-ahead content preparation, auto-approval-to-schedule flow, AI time recommendations (estimates), durable PostgreSQL publishing jobs, retry/recovery logic and a dashboard Schedule tab.
+- Platform adapters remain separate. TikTok, Instagram and YouTube are still stubs; Facebook uses the Page API only. Personal-profile publishing and Android mouse/screen-vision execution are not implemented.
 
 ## Rules
 1. We do it once and do it right.
@@ -42,3 +43,24 @@ Note: Render has no screen, so the visible-mouse part cannot run there. It runs 
 
 ## Facebook adapter
 Set `FB_PAGE_ID` and `FB_PAGE_TOKEN` on Render. Status is now honest: posted / partial / failed.
+
+
+## Autonomous scheduling (v0.2)
+
+- Configure each platform independently in the dashboard's Schedule tab.
+- Timezone defaults to `Africa/Nairobi`.
+- Select posting weekdays (1=Monday through 7=Sunday) and one or more 24-hour times (for example `09:00,18:30`).
+- When a platform schedule is enabled, NOVA prepares content for the next calendar day and places it in the queue.
+- With auto-approval ON, prepared content is approved and scheduled automatically. With auto-approval OFF, it waits for manual approval; approving it schedules it for the next available configured slot.
+- The master Pause switch blocks publishing. Due jobs remain queued and can run after Resume.
+- PostgreSQL tables `nova_schedule_slots` and `nova_publish_jobs` are created automatically. Unique constraints prevent duplicate generation slots and duplicate item/platform jobs.
+- The scheduler checks every minute and catches up due jobs after a service restart. Failed publishing attempts retry up to three times, 15 minutes apart.
+- This requires an always-running backend for on-time execution. Render free services can sleep; use an always-on service or an external scheduled ping/worker for dependable timing. A sleeping service cannot guarantee exact posting times.
+- AI recommendations are not yet implemented. This release provides independent manual schedules; recommendation logic needs real platform engagement data before it can responsibly suggest best times.
+- Platform adapters remain the execution boundary. An enabled schedule does not mean a platform is connected; unavailable adapters will be logged as failed rather than falsely marked posted.
+
+### Important Facebook limitation
+The existing Facebook adapter publishes to a Facebook Page via Meta Graph API. Meta does not provide the same supported Graph API publishing endpoint for ordinary personal-profile posts. The planned Android automation adapter is not included in this scheduler release.
+
+### Deployment
+After uploading these changes to GitHub, Render should install the added `luxon` dependency during its normal `npm install`. No manual SQL is required; the scheduler creates its tables at startup. Back up the Neon database before deploying.

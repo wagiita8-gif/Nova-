@@ -17,12 +17,18 @@ export default function App() {
   const [msg, setMsg] = useState("");
   const [chat, setChat] = useState([]);
   const [busy, setBusy] = useState(false);
+  const [schedule, setSchedule] = useState({ timezone: "Africa/Nairobi", platforms: {} });
+  const [jobs, setJobs] = useState([]);
+  const [scheduleBusy, setScheduleBusy] = useState(false);
+  const [recommendations, setRecommendations] = useState(null);
 
   const refresh = async () => {
     try {
       setStatus(await call("/api/status"));
       setQueue(await call("/api/queue"));
       setLog(await call("/api/log"));
+      const [s, j] = await Promise.all([call("/api/schedule"), call("/api/schedule/jobs")]);
+      setSchedule(s); setJobs(j);
     } catch {}
   };
   useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, []);
@@ -58,7 +64,7 @@ export default function App() {
       </label>
 
       <nav>
-        {["queue", "chat", "log"].map((t) => (
+        {["queue", "schedule", "chat", "log"].map((t) => (
           <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>
         ))}
       </nav>
@@ -85,6 +91,57 @@ export default function App() {
               )}
             </div>
           ))}
+        </section>
+      )}
+
+      {tab === "schedule" && (
+        <section>
+          <h2>Independent platform schedules</h2>
+          <p>Timezone: Africa/Nairobi. Configure each platform separately. NOVA prepares the next day's posts automatically.</p>
+          <button disabled={scheduleBusy} onClick={async () => {
+            setScheduleBusy(true);
+            const r = await call("/api/schedule/recommend", "POST", {});
+            setRecommendations(r);
+            setScheduleBusy(false);
+          }}>{scheduleBusy ? "Analysing..." : "Ask NOVA for AI time recommendations"}</button>
+          {recommendations && <div className="card">
+            <b>AI suggestions — estimates, not proven best times</b>
+            <p>{recommendations.disclaimer}</p>
+            {Object.entries(recommendations.platforms || {}).map(([name, cfg]) => (
+              <div key={name}>
+                <b>{name}</b>: days {(cfg.days || []).join(", ")} · {(cfg.times || []).join(", ")}
+                <small style={{display:"block"}}>{cfg.reason}</small>
+                <button onClick={() => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: cfg.days || [], times: cfg.times || [] } } }))}>Use these times</button>
+              </div>
+            ))}
+          </div>}
+          {Object.entries(schedule.platforms || {}).map(([name, cfg]) => (
+            <div className="card" key={name}>
+              <label className="row">
+                <input type="checkbox" checked={!!cfg.enabled}
+                  onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], enabled: e.target.checked } } }))} />
+                <b>{name}</b>
+              </label>
+              <small>Days (1=Mon … 7=Sun), comma separated</small>
+              <input value={(cfg.days || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: e.target.value.split(",").map(Number).filter((n) => n >= 1 && n <= 7) } } }))} />
+              <small>Posting times, 24-hour format, comma separated</small>
+              <input value={(cfg.times || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], times: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) } } }))} placeholder="09:00,18:30" />
+            </div>
+          ))}
+          <button className="go" disabled={scheduleBusy} onClick={async () => {
+            setScheduleBusy(true);
+            const result = await call("/api/schedule", "PUT", schedule);
+            setSchedule(result);
+            setScheduleBusy(false);
+            refresh();
+          }}>{scheduleBusy ? "Saving..." : "Save schedules"}</button>
+          <h3>Upcoming publishing jobs</h3>
+          {jobs.map((j) => <div className="card" key={j.id}>
+            <b>{j.platform}</b> · {j.status}
+            <small style={{display:"block"}}>{new Date(j.scheduled_at).toLocaleString()}</small>
+            <small>Item: {j.item_id} · Attempts: {j.attempts}</small>
+          </div>)}
+          {!jobs.length && <p>No publishing jobs scheduled yet.</p>}
         </section>
       )}
 

@@ -1,11 +1,12 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { generateIdea, chat } from "./brain.js";
+import { generateIdea, chat, recommendPostingTimes } from "./brain.js";
 import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, startScheduler } from "./scheduler.js";
 
 const app = express();
 app.use(cors()); // later: restrict to your dashboard's URL
@@ -16,25 +17,8 @@ const route = (fn) => (req, res) =>
   fn(req, res).catch((e) => res.status(500).json({ error: e.message }));
 
 async function publish(item) {
-  if ((await getState()).paused) {
-    await logEvent("blocked_paused", { id: item.id });
-    return { blocked: true };
-  }
-  const results = {};
-  for (const name of item.platforms) {
-    const adapter = platforms[name];
-    if (!adapter) continue;
-    try { results[name] = await adapter.post(item); }
-    catch (e) { results[name] = { ok: false, note: e.message }; }
-    await logEvent("post_attempt", { id: item.id, platform: name, result: results[name] });
-  }
-  const total = Object.keys(results).length;
-  const oks = Object.values(results).filter((r) => r.ok).length;
-  const status = total === 0 ? "failed" : oks === total ? "posted" : oks === 0 ? "failed" : "partial";
-  if (total === 0) results.none = { ok: false, note: "No platforms enabled" };
-  await queue.update(item.id, { status, results });
-  await logEvent("publish_finished", { id: item.id, status });
-  return results;
+  // Approval schedules a post; only the scheduler publishes when it is due.
+  return approveAndSchedule(item);
 }
 
 app.get("/", (req, res) => res.send("Nova core is alive"));
@@ -50,7 +34,10 @@ app.post("/api/ideas/generate", route(async (req, res) => {
   const idea = await generateIdea(req.body.topic);
   const item = await queue.add({ ...idea, platforms: req.body.platforms || Object.keys(platforms).filter((p) => platforms[p].enabled()) });
   await logEvent("idea_generated", { id: item.id, title: item.title });
-  if ((await getState()).autoApprove) await publish(item);
+  if ((await getState()).autoApprove) {
+    await queue.update(item.id, { approved: true });
+    await approveAndSchedule(item);
+  }
   res.json(await queue.get(item.id));
 }));
 
@@ -67,8 +54,22 @@ app.post("/api/queue/:id/reject", route(async (req, res) => {
   res.json(await queue.update(req.params.id, { status: "rejected" }));
 }));
 
+app.get("/api/schedule", route(async (req, res) => res.json(await getScheduleSettings())));
+app.put("/api/schedule", route(async (req, res) => res.json(await setScheduleSettings(req.body))));
+app.post("/api/schedule/recommend", route(async (req, res) => {
+  const settings = await getScheduleSettings();
+  const recommendations = await recommendPostingTimes(Object.keys(platforms), settings.timezone);
+  await logEvent("schedule_recommendations_generated", { recommendations });
+  res.json({ ...recommendations, disclaimer: "AI estimates only; review and apply manually. Account-specific analytics are not connected." });
+}));
+app.get("/api/schedule/jobs", route(async (req, res) => {
+  const { query } = await import("./store.js");
+  const result = await query("select * from nova_publish_jobs order by scheduled_at asc limit 200");
+  res.json(result.rows);
+}));
+
 app.get("/api/log", route(async (req, res) => res.json(await readLog())));
 app.post("/api/chat", route(async (req, res) => res.json({ reply: await chat(req.body.message) })));
 
 const port = process.env.PORT || 3001;
-app.listen(port, () => console.log(`Nova core running on port ${port}`));
+app.listen(port, () => { console.log(`Nova core running on port ${port}`); startScheduler(); });
