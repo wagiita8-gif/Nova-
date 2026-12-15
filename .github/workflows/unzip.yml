@@ -1,0 +1,22 @@
+name: Unzip Nova
+on:
+  push:
+    paths: ["nova.zip"]
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip, commit, push
+        run: |
+          if [ ! -f nova.zip ]; then echo "no zip, skipping"; exit 0; fi
+          unzip -q nova.zip -d /tmp/nova
+          cp -r /tmp/nova/nova/. .
+          rm nova.zip
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add -A
+          git commit -m "Unzip Nova starter" || exit 0
+          git push
