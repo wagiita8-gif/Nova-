@@ -19,6 +19,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [schedule, setSchedule] = useState({ timezone: "Africa/Nairobi", platforms: {} });
   const [jobs, setJobs] = useState([]);
+  const [platformStatus, setPlatformStatus] = useState({});
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [recommendations, setRecommendations] = useState(null);
 
@@ -27,8 +28,8 @@ export default function App() {
       setStatus(await call("/api/status"));
       setQueue(await call("/api/queue"));
       setLog(await call("/api/log"));
-      const [s, j] = await Promise.all([call("/api/schedule"), call("/api/schedule/jobs")]);
-      setSchedule(s); setJobs(j);
+      const [s, j, p] = await Promise.all([call("/api/schedule"), call("/api/schedule/jobs"), call("/api/platforms")]);
+      setSchedule(s); setJobs(j); setPlatformStatus(p);
     } catch {}
   };
   useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, []);
@@ -60,7 +61,7 @@ export default function App() {
       <label className="row">
         <input type="checkbox" checked={status.autoApprove}
           onChange={async (e) => { await call("/api/auto-approve", "POST", { value: e.target.checked }); refresh(); }} />
-        Auto-approve (Nova posts without asking)
+        Auto-approve generated posts (publishes at scheduled time)
       </label>
 
       <nav>
@@ -80,12 +81,17 @@ export default function App() {
               <b>{i.title}</b>
               <p>{i.caption}</p>
               <small>{(i.hashtags || []).join(" ")} · {i.status}</small>
+              {i.scheduling && i.scheduling.map((entry, index) => (
+                <small key={entry.platform || index} style={{ display: "block" }}>
+                  {entry.platform}: {entry.scheduled_at ? new Date(entry.scheduled_at).toLocaleString() + " · " + entry.status : entry.note}
+                </small>
+              ))}
               {i.results && Object.entries(i.results).map(([p, r]) => (
                 <small key={p} style={{ display: "block" }}>{p}: {r.ok ? "ok" : r.note}</small>
               ))}
-              {(i.status === "pending" || i.status === "failed") && (
+              {(i.status === "pending" || i.status === "failed" || i.status === "approved_waiting_schedule") && (
                 <div className="row">
-                  <button className="go" onClick={async () => { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); }}>{i.status === "failed" ? "Retry" : "Approve"}</button>
+                  <button className="go" onClick={async () => { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); }}>{i.status === "failed" ? "Retry" : i.status === "approved_waiting_schedule" ? "Schedule" : "Approve"}</button>
                   <button onClick={async () => { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); }}>Reject</button>
                 </div>
               )}
@@ -118,10 +124,11 @@ export default function App() {
           {Object.entries(schedule.platforms || {}).map(([name, cfg]) => (
             <div className="card" key={name}>
               <label className="row">
-                <input type="checkbox" checked={!!cfg.enabled}
+                <input type="checkbox" checked={!!cfg.enabled} disabled={!platformStatus[name]?.available}
                   onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], enabled: e.target.checked } } }))} />
                 <b>{name}</b>
               </label>
+              <small>{platformStatus[name]?.available ? "Publishing adapter connected" : "Not connected yet — scheduling is disabled until publishing is implemented/configured."}</small>
               <small>Days (1=Mon … 7=Sun), comma separated</small>
               <input value={(cfg.days || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: e.target.value.split(",").map(Number).filter((n) => n >= 1 && n <= 7) } } }))} />
               <small>Posting times, 24-hour format, comma separated</small>
