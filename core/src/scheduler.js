@@ -29,6 +29,7 @@ export async function setScheduleSettings(input = {}) {
   for (const name of Object.keys(platforms)) {
     const p = input.platforms?.[name];
     if (!p) continue;
+    if (p.enabled && !platforms[name].enabled()) throw new Error(name + " publishing is not connected yet. Connect a working adapter before enabling its schedule.");
     const days = [...new Set((p.days || []).map(Number))].filter((d) => d >= 1 && d <= 7);
     const times = [...new Set((p.times || []).map(String))].filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).sort();
     next.platforms[name] = { enabled: !!p.enabled, days, times };
@@ -79,7 +80,7 @@ async function prepareTomorrow() {
   const tomorrow = nextLocalDate(settings.timezone);
   const weekday = tomorrow.weekday;
   for (const [platform, config] of Object.entries(settings.platforms)) {
-    if (!config.enabled || !config.days.includes(weekday)) continue;
+    if (!config.enabled || !platforms[platform]?.enabled() || !config.days.includes(weekday)) continue;
     for (const time of config.times) {
       const slotKey = `${platform}:${tomorrow.toISODate()}:${time}`;
       const claimed = await query(
@@ -124,7 +125,12 @@ export async function scheduleItem(item, platform, scheduledAt) {
   const result = await query(
     `insert into nova_publish_jobs(item_id,platform,scheduled_at,status)
      values($1,$2,$3,'scheduled')
-     on conflict(item_id,platform) do nothing
+     on conflict(item_id,platform) do update set
+       scheduled_at = case when nova_publish_jobs.status in ('failed','cancelled') then excluded.scheduled_at else nova_publish_jobs.scheduled_at end,
+       status = case when nova_publish_jobs.status in ('failed','cancelled') then 'scheduled' else nova_publish_jobs.status end,
+       attempts = case when nova_publish_jobs.status in ('failed','cancelled') then 0 else nova_publish_jobs.attempts end,
+       result = case when nova_publish_jobs.status in ('failed','cancelled') then null else nova_publish_jobs.result end,
+       updated_at = now()
      returning *`,
     [item.id, platform, scheduledAt]
   );
@@ -151,12 +157,19 @@ export async function approveAndSchedule(item) {
         if (candidate > now) { target = candidate; break; }
       }
     }
-    if (target) jobs.push(await scheduleItem(item, platform, target.toUTC().toISO()));
-    else jobs.push({ platform, scheduled: false, note: "No available slot in the next 15 days" });
+    if (target) {
+      const job = await scheduleItem(item, platform, target.toUTC().toISO());
+      jobs.push(job);
+      if (item.scheduleSlot) {
+        await query("update nova_schedule_slots set status=$2,updated_at=now() where slot_key=$1 and platform=$3", [item.scheduleSlot, job.status === "posted" ? "posted" : "scheduled", platform]);
+      }
+    } else jobs.push({ platform, scheduled: false, note: "No available slot in the next 15 days" });
   }
-  const hasScheduled = jobs.some((job) => job && job.scheduled_at);
+  const scheduledJobs = jobs.filter((job) => job && job.scheduled_at);
+  const allPosted = scheduledJobs.length > 0 && scheduledJobs.length === jobs.length && scheduledJobs.every((job) => job.status === "posted");
+  const hasActiveJob = scheduledJobs.some((job) => job.status !== "posted");
   await queue.update(item.id, {
-    status: hasScheduled ? "scheduled" : "approved_waiting_schedule",
+    status: allPosted ? "posted" : hasActiveJob ? "scheduled" : "approved_waiting_schedule",
     approved: true,
     scheduling: jobs,
   });
