@@ -28,7 +28,12 @@ async function publish(item) {
     catch (e) { results[name] = { ok: false, note: e.message }; }
     await logEvent("post_attempt", { id: item.id, platform: name, result: results[name] });
   }
-  await queue.update(item.id, { status: "posted", results });
+  const total = Object.keys(results).length;
+  const oks = Object.values(results).filter((r) => r.ok).length;
+  const status = total === 0 ? "failed" : oks === total ? "posted" : oks === 0 ? "failed" : "partial";
+  if (total === 0) results.none = { ok: false, note: "No platforms enabled" };
+  await queue.update(item.id, { status, results });
+  await logEvent("publish_finished", { id: item.id, status });
   return results;
 }
 
@@ -43,7 +48,7 @@ app.post("/api/auto-approve", route(async (req, res) => {
 
 app.post("/api/ideas/generate", route(async (req, res) => {
   const idea = await generateIdea(req.body.topic);
-  const item = await queue.add({ ...idea, platforms: req.body.platforms || Object.keys(platforms) });
+  const item = await queue.add({ ...idea, platforms: req.body.platforms || Object.keys(platforms).filter((p) => platforms[p].enabled()) });
   await logEvent("idea_generated", { id: item.id, title: item.title });
   if ((await getState()).autoApprove) await publish(item);
   res.json(await queue.get(item.id));

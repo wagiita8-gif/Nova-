@@ -74,9 +74,12 @@ export default function App() {
               <b>{i.title}</b>
               <p>{i.caption}</p>
               <small>{(i.hashtags || []).join(" ")} · {i.status}</small>
-              {i.status === "pending" && (
+              {i.results && Object.entries(i.results).map(([p, r]) => (
+                <small key={p} style={{ display: "block" }}>{p}: {r.ok ? "ok" : r.note}</small>
+              ))}
+              {(i.status === "pending" || i.status === "failed") && (
                 <div className="row">
-                  <button className="go" onClick={async () => { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); }}>Approve</button>
+                  <button className="go" onClick={async () => { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); }}>{i.status === "failed" ? "Retry" : "Approve"}</button>
                   <button onClick={async () => { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); }}>Reject</button>
                 </div>
               )}

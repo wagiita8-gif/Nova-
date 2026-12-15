@@ -3,6 +3,7 @@
 export default {
   name: "tiktok",
   mode: "mouse",
+  enabled: () => false,
   async post(item) {
     return { ok: false, note: "tiktok posting not implemented yet" };
   },

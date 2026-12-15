@@ -3,6 +3,7 @@
 export default {
   name: "youtube",
   mode: "mouse",
+  enabled: () => false,
   async post(item) {
     return { ok: false, note: "youtube posting not implemented yet" };
   },

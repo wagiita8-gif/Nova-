@@ -39,3 +39,6 @@ Set `VITE_API` if the core is not on localhost:3001.
 4. Dashboard: set `VITE_API` to your Render URL.
 
 Note: Render has no screen, so the visible-mouse part cannot run there. It runs in the APK on the phone; Render holds the brain, queue and log.
+
+## Facebook adapter
+Set `FB_PAGE_ID` and `FB_PAGE_TOKEN` on Render. Status is now honest: posted / partial / failed.

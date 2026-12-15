@@ -3,6 +3,7 @@
 export default {
   name: "instagram",
   mode: "mouse",
+  enabled: () => false,
   async post(item) {
     return { ok: false, note: "instagram posting not implemented yet" };
   },
