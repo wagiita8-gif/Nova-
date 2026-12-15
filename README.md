@@ -1,6 +1,6 @@
 # Nova
 
-An AI agent that comes up with content, asks for your approval, posts it, replies to comments and keeps a history of everything it did.
+An AI-assisted content scheduler that generates ideas, manages approval, queues posts for supported connected platforms, and records its actions. Comment replies and several platform integrations remain future work.
 
 ## Structure
 - `core/` Node backend: brain (Gemini), approval queue, activity log, platform adapters, kill switch
