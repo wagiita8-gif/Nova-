@@ -9,7 +9,14 @@ import { platforms } from "./platforms/index.js";
 import { getScheduleSettings, setScheduleSettings, approveAndSchedule, startScheduler } from "./scheduler.js";
 
 const app = express();
-app.use(cors()); // later: restrict to your dashboard's URL
+const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "").split(",").map((value) => value.trim()).filter(Boolean);
+if (process.env.NODE_ENV !== "production") allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173");
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error("Origin not allowed by CORS"));
+  },
+}));
 app.use(express.json());
 
 // Wrap async routes so errors return JSON instead of crashing.
@@ -23,6 +30,9 @@ async function publish(item) {
 
 app.get("/", (req, res) => res.send("Nova core is alive"));
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
+app.get("/api/platforms", route(async (req, res) => res.json(
+  Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, { name, mode: adapter.mode, available: !!adapter.enabled() }]))
+)));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
 app.post("/api/resume", route(async (req, res) => { await logEvent("resumed"); res.json(await setState({ paused: false })); }));
 app.post("/api/auto-approve", route(async (req, res) => {
@@ -50,6 +60,12 @@ app.post("/api/queue/:id/approve", route(async (req, res) => {
   res.json(await queue.get(item.id));
 }));
 app.post("/api/queue/:id/reject", route(async (req, res) => {
+  const item = await queue.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  if (item.scheduleSlot) {
+    const { query } = await import("./store.js");
+    await query("update nova_schedule_slots set status='rejected',updated_at=now() where slot_key=$1", [item.scheduleSlot]);
+  }
   await logEvent("rejected", { id: req.params.id });
   res.json(await queue.update(req.params.id, { status: "rejected" }));
 }));
