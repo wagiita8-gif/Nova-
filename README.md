@@ -1,146 +1,15 @@
-# NOVA — local development build
+# NOVA Self-Promotion Kit
 
-NOVA is being developed as a modular AI assistant, conversation archive, messaging hub and social publishing scheduler. This package is an offline working copy; it does not push changes to GitHub.
+This ZIP contains a $0, reusable campaign asset and campaign copy for NOVA Media.
 
-## What's included in this build
+## What is included
+- `campaign/nova-self-promotion-launch.md` — five-post launch sequence and publishing/truthfulness rules.
+- `campaign/assets/nova-launch-poster.svg` — editable vector poster in NOVA's navy, electric-blue and warm-gold identity.
+- `campaign/posts.json` — structured versions of the five draft posts.
+- `GITHUB-INSTRUCTIONS.md` — where to place the files in the repository.
 
-### Working foundations
-- Gemini, OpenAI-compatible Chat Completions and Anthropic Messages API provider adapters. Gemini remains the default.
-- Persistent NOVA chat conversations stored in PostgreSQL.
-- Conversation archive tables for human, assistant, imported and connected-platform conversations.
-- Searchable conversation listing, message retrieval, JSON import, export and deletion APIs.
-- Dashboard tabs for NOVA chat, unified inbox, history/import, connections, publishing queue, schedule and activity log.
-- A small explicit chat-tool layer for pausing/resuming publishing, viewing the queue/platform availability and generating a post from a direct chat instruction.
-- One-day-ahead content preparation and per-platform scheduling using `Africa/Nairobi` by default.
-- Publishing pause switch, auto-approval setting, job retry handling and duplicate-job constraints.
-- Stale in-flight publish jobs are marked `needs_review` instead of being blindly retried. The dashboard offers a manual retry only after the user confirms they checked that the platform did not publish the item.
-- Facebook Page publishing is disabled unless `FB_DESTINATION=page` is explicitly set.
-- Official WhatsApp Business Cloud API webhook ingestion and text sending, when configured with the required Meta Business credentials.
-- Production API-key protection, CORS allow-listing and webhook signature verification when configured.
-
-## Important limitations — not represented as complete
-
-- Facebook personal-profile publishing is not implemented. The Facebook adapter is for Pages only.
-- TikTok and Instagram publishing adapters remain unavailable stubs in this package.
-- YouTube upload integration is not implemented.
-- WhatsApp integration is for the WhatsApp Business Cloud API. It is not an automation bridge for an ordinary personal WhatsApp app/account. Meta Business setup, webhook registration and permissions are required.
-- Facebook Messenger and Instagram DM integrations are not implemented.
-- TikTok direct-message access is not implemented and may not be available through a general public API.
-- ChatGPT and Claude API calls are supported when the user supplies their own API keys. This does not give NOVA access to conversations stored inside the ChatGPT or Claude consumer apps.
-- Meta AI is import-only here. There is no general public API for reading a user's private Meta AI app history.
-- External AI conversation histories can be imported through the JSON import endpoint. It accepts NOVA's generic message format, ChatGPT export conversation objects with a `mapping`, and message arrays such as `chat_messages` where available. Import is a snapshot, not live synchronization.
-- The chat tool layer supports a small set of explicit commands. It is not yet a general autonomous agent with unrestricted natural-language tool calling.
-- Android APK automation, accessibility interaction, screen understanding, contact sync and background notification handling are not implemented in this package.
-- Authentication is a single-owner API-key gate, not a multi-user login/account system. Do not expose the backend publicly without a strong secret and HTTPS.
-- Conversation data is stored in PostgreSQL. At-rest encryption, per-contact consent workflows, configurable retention policies and multi-user isolation still need further work.
-
-## Requirements
-
-- Node.js 20 or newer
-- PostgreSQL (Neon is supported)
-- An AI provider API key for chat/content generation
-- Optional WhatsApp Business Cloud API credentials
-
-## Run the backend
-
-```bash
-cd core
-cp .env.example .env
-# Set DATABASE_URL and at least one AI provider key.
-npm install
-npm test
-npm run check
-npm start
-```
-
-The backend listens on port `3001` by default.
-
-## Run the dashboard
-
-```bash
-cd dashboard
-npm install
-npm run dev
-```
-
-Set `VITE_API` if the backend is not running at `http://localhost:3001`.
-
-For production, configure `NOVA_API_KEY` on the backend and enter the same key in the dashboard's Connection & security panel. The dashboard keeps it in the current browser tab's session storage. Do not put the secret in `VITE_*` build variables.
-
-## Environment variables
-
-See `core/.env.example`. Important variables:
-
-- `DATABASE_URL` (TLS certificate verification is enabled by default; set `DATABASE_SSL=disable` only for a local non-TLS database)
-- `AI_PROVIDER` (`gemini`, `openai`, or `claude`)
-- `GEMINI_API_KEY`, `GEMINI_MODEL`
-- `OPENAI_API_KEY`, `OPENAI_MODEL`
-- `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
-- `NODE_ENV`, `NOVA_API_KEY`, `DASHBOARD_ORIGIN`
-- `FB_DESTINATION`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`, `FB_API_VERSION`
-- `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `META_APP_SECRET`
-
-Never commit `.env` or paste API tokens into public issues or chats. If a token has been exposed, revoke it and issue a replacement.
-
-## WhatsApp Business setup outline
-
-1. Create/configure a Meta developer app and WhatsApp Business Platform account.
-2. Obtain a WhatsApp Business phone-number ID and a token with the required messaging permissions.
-3. Set `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, and a private `WHATSAPP_VERIFY_TOKEN`.
-4. Set `META_APP_SECRET` so NOVA can verify `X-Hub-Signature-256` on production webhook requests.
-5. Register `https://YOUR_BACKEND/webhooks/whatsapp` as the webhook callback and subscribe to the required message events.
-6. Set the same verify token in Meta's webhook configuration.
-7. Confirm Meta's account, business verification, template and customer-service-window requirements before sending real messages.
-
-The dashboard can display incoming WhatsApp Business conversations and send text replies through the configured Business API. It does not access a personal WhatsApp app's private local database.
-
-## Conversation import format
-
-`POST /api/conversations/import` accepts JSON similar to:
-
-```json
-{
-  "title": "Claude conversation export",
-  "platform": "claude",
-  "sourceLabel": "Imported from an export",
-  "messages": [
-    { "role": "user", "content": "Hello", "timestamp": "2026-01-01T10:00:00Z" },
-    { "role": "assistant", "content": "Hi there", "timestamp": "2026-01-01T10:00:05Z" }
-  ]
-}
-```
-
-`role` may be `user` or `assistant`; `content` (or `text`) is required. Up to 5,000 messages can be imported per conversation.
-
-## API overview
-
-- `GET /api/status`
-- `GET /api/platforms`
-- `GET/POST /api/conversations`
-- `GET /api/conversations/:id/messages`
-- `GET /api/conversations/:id/export`
-- `DELETE /api/conversations/:id`
-- `POST /api/conversations/import`
-- `POST /api/chat` (persistent NOVA chat; accepts `message`, optional `conversationId`, optional `provider`)
-- `GET /api/ai/providers`
-- `GET/PUT /api/schedule`
-- `GET /api/schedule/jobs`
-- `POST /api/schedule/jobs/:id/retry` (requires `verifiedNotPublished: true`)
-- `POST /api/conversations/:id/send` (WhatsApp Business conversations only)
-- `GET/POST /webhooks/whatsapp` (Meta webhook)
-
-All `/api/*` endpoints require the Bearer API key when production authentication is enabled. The WhatsApp webhook is verified separately.
-
-## Scheduling and hosting
-
-The scheduler checks once per minute and prepares tomorrow's content. A free Render service can sleep, so exact-time publishing and continuous webhook processing are not guaranteed on sleeping instances. Use an always-on backend/worker for dependable scheduling. For high reliability, separate the scheduler into a dedicated worker and use a durable job queue.
-
-AI posting-time recommendations are estimates; account-specific engagement analytics are not connected.
-
-## Verification performed in this package
-
-- Backend JavaScript syntax checks (`node --check`).
-- Unit tests for WhatsApp webhook verification/configuration and AI-provider status.
-- Dashboard production build was **not run in this environment** because the npm registry could not be reached (DNS/network error). Install dashboard dependencies and run `npm run build` before deployment.
-
-These checks do not replace live Neon, Render, Meta webhook or real account publishing tests. No production credentials are included in this ZIP.
+## Important
+This kit does not deploy code, connect a social platform, enqueue posts, or publish anything.
+The SVG is a manually authored reusable graphic, not an image generated by NOVA.
+Keep publishing paused until you intentionally test and approve a post.
+No Gemini image generation or paid image API is required to use these files.

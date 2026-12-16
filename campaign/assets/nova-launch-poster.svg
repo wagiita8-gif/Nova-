@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" role="img" aria-labelledby="title desc">
+<title id="title">NOVA Media — The Voice Behind the Posts</title>
+<desc id="desc">A midnight navy campaign poster with electric-blue orbital lines and a warm gold NOVA emblem.</desc>
+<defs>
+  <radialGradient id="bg" cx="50%" cy="42%" r="75%">
+    <stop offset="0" stop-color="#142d58"/>
+    <stop offset="0.58" stop-color="#09172f"/>
+    <stop offset="1" stop-color="#050b18"/>
+  </radialGradient>
+  <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#6ee7ff"/>
+    <stop offset="0.55" stop-color="#238bff"/>
+    <stop offset="1" stop-color="#2354d8"/>
+  </linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#fff0bd"/>
+    <stop offset="0.5" stop-color="#d6a84f"/>
+    <stop offset="1" stop-color="#94651e"/>
+  </linearGradient>
+  <filter id="glow"><feGaussianBlur stdDeviation="13" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
+    <path d="M60 0H0V60" fill="none" stroke="#6aaaff" stroke-opacity=".08" stroke-width="1"/>
+  </pattern>
+  <clipPath id="round"><rect width="1200" height="1200" rx="52"/></clipPath>
+</defs>
+<g clip-path="url(#round)">
+  <rect width="1200" height="1200" fill="url(#bg)"/>
+  <rect width="1200" height="1200" fill="url(#grid)"/>
+  <circle cx="600" cy="430" r="310" fill="none" stroke="#2d8cff" stroke-opacity=".18" stroke-width="2"/>
+  <circle cx="600" cy="430" r="250" fill="none" stroke="#2d8cff" stroke-opacity=".28" stroke-width="2" stroke-dasharray="5 18"/>
+  <path d="M80 500C240 180 470 120 700 240S1010 530 1140 270" fill="none" stroke="url(#blue)" stroke-width="5" opacity=".7" filter="url(#glow)"/>
+  <path d="M40 700C250 460 440 450 600 540S930 760 1160 570" fill="none" stroke="#d6a84f" stroke-width="2" opacity=".35"/>
+  <g transform="translate(600 410)" filter="url(#glow)">
+    <circle r="150" fill="#0b1d3b" stroke="url(#gold)" stroke-width="5"/>
+    <circle r="130" fill="none" stroke="#3c9dff" stroke-width="2" opacity=".8"/>
+    <path d="M-82 75L-24 -75L0 -18L24 -75L82 75H40L22 30L0 78L-22 30L-40 75Z" fill="url(#gold)"/>
+    <path d="M-103 -105L-75 -135L-47 -105M47 -105L75 -135L103 -105" fill="none" stroke="#4ebcff" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <text x="600" y="675" text-anchor="middle" fill="#f4f7ff" font-family="Arial, Helvetica, sans-serif" font-size="72" font-weight="700" letter-spacing="15">NOVA</text>
+  <text x="600" y="735" text-anchor="middle" fill="#d8b66f" font-family="Arial, Helvetica, sans-serif" font-size="25" letter-spacing="8">MEDIA</text>
+  <path d="M260 790H940" stroke="#3b8fff" stroke-width="2" opacity=".7"/>
+  <text x="600" y="875" text-anchor="middle" fill="#f4f7ff" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="600">THE VOICE BEHIND</text>
+  <text x="600" y="930" text-anchor="middle" fill="#f4f7ff" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="600">THE POSTS.</text>
+  <text x="600" y="1030" text-anchor="middle" fill="#a8c5e9" font-family="Arial, Helvetica, sans-serif" font-size="24">Ideas. Communication. Publishing.</text>
+  <text x="600" y="1090" text-anchor="middle" fill="#d8b66f" font-family="Arial, Helvetica, sans-serif" font-size="19" letter-spacing="3">MEET THE AI BEHIND THE WORKFLOW.</text>
+  <circle cx="140" cy="140" r="5" fill="#d6a84f"/><circle cx="1060" cy="180" r="4" fill="#56baff"/><circle cx="1030" cy="1010" r="5" fill="#d6a84f"/>
+</g>
+</svg>
