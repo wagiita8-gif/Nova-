@@ -38,6 +38,13 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [apiKey, setApiKey] = useState(sessionStorage.getItem("nova_api_key") || "");
   const [aiProviders, setAiProviders] = useState(null);
+  const [fbComments, setFbComments] = useState([]);
+  const [fbCommentStatus, setFbCommentStatus] = useState(null);
+  const [fbCommentSearch, setFbCommentSearch] = useState("");
+  const [fbSelectedComment, setFbSelectedComment] = useState("");
+  const [fbThread, setFbThread] = useState(null);
+  const [fbReply, setFbReply] = useState("");
+  const [fbBusy, setFbBusy] = useState(false);
 
   const refresh = async () => {
     try {
@@ -60,9 +67,53 @@ export default function App() {
     call(`/api/conversations/${selectedConversation}/messages`).then(setMessages).catch((e) => setNotice(e.message));
   }, [selectedConversation]);
   useEffect(() => {
+    if (tab !== "comments") return;
+    loadFacebookComments();
+    const timer = setInterval(loadFacebookComments, 30000);
+    return () => clearInterval(timer);
+  }, [tab, fbCommentSearch]);
+  useEffect(() => {
     if (!chatConversationId) return;
     call(`/api/conversations/${chatConversationId}/messages`).then((rows) => setChat(rows.map((m) => ({ from: m.role === "assistant" ? "nova" : "you", text: m.content })))).catch(() => {});
   }, [chatConversationId]);
+
+  const loadFacebookComments = async () => {
+    try {
+      const [rows, syncStatus] = await Promise.all([
+        call(`/api/facebook/comments?search=${encodeURIComponent(fbCommentSearch)}&limit=500`),
+        call("/api/facebook/comments/status")
+      ]);
+      setFbComments(rows); setFbCommentStatus(syncStatus);
+      if (fbSelectedComment && !rows.some((row) => row.comment_id === fbSelectedComment)) setFbSelectedComment("");
+    } catch (e) { setNotice(e.message); }
+  };
+
+  const syncFacebookComments = async (mode = "recent") => {
+    setFbBusy(true); setNotice("");
+    try {
+      const result = await call("/api/facebook/comments/sync", "POST", { mode, maxPosts: 10 });
+      setNotice(`Synced ${result.processedPosts} posts · ${result.importedComments} new comments · ${result.importedReplies} new replies.${result.hasMore ? " More historical posts remain; continue the backfill." : ""}`);
+      await loadFacebookComments();
+    } catch (e) { setNotice(e.message); }
+    finally { setFbBusy(false); }
+  };
+
+  const openFacebookThread = async (commentId) => {
+    setFbSelectedComment(commentId); setFbThread(null);
+    try { setFbThread(await call(`/api/facebook/comments/${encodeURIComponent(commentId)}/thread`)); }
+    catch (e) { setNotice(e.message); }
+  };
+
+  const sendFacebookReply = async () => {
+    if (!fbReply.trim() || !fbSelectedComment) return;
+    setFbBusy(true);
+    try {
+      await call(`/api/facebook/comments/${encodeURIComponent(fbSelectedComment)}/reply`, "POST", { message: fbReply });
+      setFbReply(""); setNotice("Facebook confirmed the reply.");
+      await openFacebookThread(fbSelectedComment); await loadFacebookComments();
+    } catch (e) { setNotice(e.message); }
+    finally { setFbBusy(false); }
+  };
 
   const generate = async () => {
     setBusy(true); setNotice("");
@@ -186,7 +237,7 @@ export default function App() {
       </label>
 
       <nav>
-        {["queue", "schedule", "chat", "inbox", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+        {["queue", "schedule", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
       {tab === "queue" && <section>
@@ -233,6 +284,22 @@ export default function App() {
         <div><h3>{selected?.contact_name || selected?.title || "Select a conversation"}</h3>{messages.map((m) => <div className={`bubble ${m.role === "assistant" ? "nova" : "you"}`} key={m.id}><small>{m.sender || m.role} · {new Date(m.created_at).toLocaleString()}</small><div>{m.content}</div></div>)}
           {selected?.platform === "whatsapp" && <div className="row"><input value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Reply via WhatsApp Business…" /><button onClick={sendReply}>Send</button></div>}
           {selected && selected.platform !== "whatsapp" && <small>Read-only until a supported sending integration is configured.</small>}
+        </div>
+      </section>}
+
+      {tab === "comments" && <section>
+        <div className="row spread"><div><h2>Facebook Comment Manager</h2><p>Historical comments, new comments and replies from existing threads.</p></div><button onClick={() => syncFacebookComments("recent")} disabled={fbBusy}>{fbBusy ? "Syncing…" : "Sync latest activity"}</button></div>
+        <div className="card">
+          <b>Comment archive</b>
+          <p>{fbCommentStatus?.counts?.comments ?? 0} comments · {fbCommentStatus?.counts?.replies ?? 0} replies stored</p>
+          <small>{fbCommentStatus?.lastSync?.at ? `Last sync: ${new Date(fbCommentStatus.lastSync.at).toLocaleString()}` : "No sync completed yet."}</small>
+          <div className="row"><button className="go" disabled={fbBusy || fbCommentStatus?.backfill?.complete} onClick={() => syncFacebookComments("backfill")}>{fbBusy ? "Importing…" : fbCommentStatus?.backfill?.complete ? "Historical import complete" : "Import / continue all historical comments"}</button><button disabled={fbBusy} onClick={loadFacebookComments}>Refresh inbox</button></div>
+          {fbCommentStatus?.backfill?.complete && <small className="line">Historical post scan completed. Ongoing sync checks recent posts and previously imported threads.</small>}
+        </div>
+        <div className="row"><input value={fbCommentSearch} onChange={(e) => setFbCommentSearch(e.target.value)} placeholder="Search comments or commenters…" /><button onClick={loadFacebookComments}>Search</button></div>
+        <div className="two-col comment-layout">
+          <div><h3>Comments</h3>{fbComments.filter((comment) => !comment.parent_comment_id).map((comment) => <button className={`conversation ${fbSelectedComment === comment.comment_id ? "selected" : ""}`} key={comment.comment_id} onClick={() => openFacebookThread(comment.comment_id)}><b>{comment.from_name || "Facebook user"}</b><small>{comment.message || "(No text)"}</small><small>{comment.comment_count || 0} replies · {comment.created_time ? new Date(comment.created_time).toLocaleString() : "Date unavailable"}</small></button>)}{!fbComments.some((comment) => !comment.parent_comment_id) && <p>No comments imported yet. Start the historical import or sync latest activity.</p>}</div>
+          <div><h3>Conversation thread</h3>{fbThread ? <><div className="comment-thread">{fbThread.thread.map((message) => <div className={`comment-message ${message.parent_comment_id ? "reply" : "root"}`} key={message.comment_id}><b>{message.from_name || "Facebook user"}</b><p>{message.message}</p><small>{message.created_time ? new Date(message.created_time).toLocaleString() : ""}</small></div>)}</div>{fbThread.comment.can_reply && <div className="row"><input value={fbReply} onChange={(e) => setFbReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendFacebookReply()} placeholder="Reply publicly on Facebook…" /><button disabled={fbBusy || !fbReply.trim()} onClick={sendFacebookReply}>Reply</button></div>}{!fbThread.comment.can_reply && <small>Facebook does not currently allow a reply to this comment.</small>}</> : <p>Select a comment to view its full conversation and reply.</p>}</div>
         </div>
       </section>}
 
