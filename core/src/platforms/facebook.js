@@ -43,6 +43,12 @@ async function resolvePageAccessToken() {
   return { ok: true, token: page.access_token };
 }
 
+export async function getPageAccessToken() {
+  const resolved = await resolvePageAccessToken();
+  if (!resolved.ok) throw new Error(resolved.note);
+  return resolved.token;
+}
+
 export default {
   name: "facebook",
   mode: "api",
@@ -79,5 +85,14 @@ export default {
     if (!res.ok) return { ok: false, note: data?.error?.message || "Facebook request failed" };
     return { ok: true, note: media ? "image post published to configured Facebook Page" : "text post published to configured Facebook Page", id: data.id, media: !!media };
   },
-  async replyToComments() { return { ok: false, note: "Comment replies are not implemented" }; }
+  async replyToComments(commentId, message) {
+    const token = await getPageAccessToken();
+    const response = await fetch(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(commentId)}/comments`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message }), signal: AbortSignal.timeout(30000)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.id) return { ok: false, note: data?.error?.message || "Facebook did not confirm the comment reply." };
+    return { ok: true, id: data.id };
+  }
 };
