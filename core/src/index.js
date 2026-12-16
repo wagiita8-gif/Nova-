@@ -12,7 +12,7 @@ import { ensureConversationSchema, createConversation, addMessage, listConversat
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia } from "./media.js";
-import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
+import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, draftFacebookCommentReply, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
 
 if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || process.env.NOVA_API_KEY.length < 32)) {
   throw new Error("A NOVA_API_KEY of at least 32 characters is required in production.");
@@ -266,6 +266,9 @@ app.get("/api/facebook/comments/:id/thread", route(async (req, res) => {
   const result = await getFacebookCommentThread(req.params.id);
   if (!result) return res.status(404).json({ error: "Facebook comment not found. Sync comments first." });
   res.json(result);
+}));
+app.post("/api/facebook/comments/:id/draft", route(async (req, res) => {
+  res.json(await draftFacebookCommentReply(req.params.id));
 }));
 app.post("/api/facebook/comments/:id/reply", route(async (req, res) => {
   const result = await replyToFacebookComment(req.params.id, req.body.message);

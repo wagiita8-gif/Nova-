@@ -104,6 +104,17 @@ export default function App() {
     catch (e) { setNotice(e.message); }
   };
 
+  const draftFacebookReply = async () => {
+    if (!fbSelectedComment) return;
+    setFbBusy(true); setNotice("");
+    try {
+      const result = await call(`/api/facebook/comments/${encodeURIComponent(fbSelectedComment)}/draft`, "POST", {});
+      if (result.needsReview || !result.draft) setNotice("NOVA recommends human review for this conversation.");
+      else { setFbReply(result.draft); setNotice("NOVA prepared a draft. Review it before sending."); }
+    } catch (e) { setNotice(e.message); }
+    finally { setFbBusy(false); }
+  };
+
   const sendFacebookReply = async () => {
     if (!fbReply.trim() || !fbSelectedComment) return;
     setFbBusy(true);
@@ -299,7 +310,7 @@ export default function App() {
         <div className="row"><input value={fbCommentSearch} onChange={(e) => setFbCommentSearch(e.target.value)} placeholder="Search comments or commenters…" /><button onClick={loadFacebookComments}>Search</button></div>
         <div className="two-col comment-layout">
           <div><h3>Comments</h3>{fbComments.filter((comment) => !comment.parent_comment_id).map((comment) => <button className={`conversation ${fbSelectedComment === comment.comment_id ? "selected" : ""}`} key={comment.comment_id} onClick={() => openFacebookThread(comment.comment_id)}><b>{comment.from_name || "Facebook user"}</b><small>{comment.message || "(No text)"}</small>{comment.post_message && <small className="line">On post: {comment.post_message}</small>}{comment.permalink_url && <small className="line"><a href={comment.permalink_url} target="_blank" rel="noreferrer">Open Facebook post</a></small>}<small>{comment.comment_count || 0} replies · {comment.created_time ? new Date(comment.created_time).toLocaleString() : "Date unavailable"}</small></button>)}{!fbComments.some((comment) => !comment.parent_comment_id) && <p>No comments imported yet. Start the historical import or sync latest activity.</p>}</div>
-          <div><h3>Conversation thread</h3>{fbThread ? <><div className="comment-thread">{fbThread.thread.map((message) => <div className={`comment-message ${message.parent_comment_id ? "reply" : "root"}`} key={message.comment_id}><b>{message.from_name || "Facebook user"}</b><p>{message.message}</p><small>{message.created_time ? new Date(message.created_time).toLocaleString() : ""}</small></div>)}</div>{fbThread.comment.can_reply && <div className="row"><input value={fbReply} onChange={(e) => setFbReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendFacebookReply()} placeholder="Reply publicly on Facebook…" /><button disabled={fbBusy || !fbReply.trim()} onClick={sendFacebookReply}>Reply</button></div>}{!fbThread.comment.can_reply && <small>Facebook does not currently allow a reply to this comment.</small>}</> : <p>Select a comment to view its full conversation and reply.</p>}</div>
+          <div><h3>Conversation thread</h3>{fbThread ? <><div className="comment-thread">{fbThread.thread.map((message) => <div className={`comment-message ${message.parent_comment_id ? "reply" : "root"}`} key={message.comment_id}><b>{message.from_name || "Facebook user"}</b><p>{message.message}</p><small>{message.created_time ? new Date(message.created_time).toLocaleString() : ""}</small></div>)}</div>{fbThread.comment.can_reply && <div className="row"><input value={fbReply} onChange={(e) => setFbReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendFacebookReply()} placeholder="Review or write a public Facebook reply…" /><button disabled={fbBusy} onClick={draftFacebookReply}>Draft with NOVA</button><button disabled={fbBusy || !fbReply.trim()} onClick={sendFacebookReply}>Send reply</button></div>}{!fbThread.comment.can_reply && <small>Facebook does not currently allow a reply to this comment.</small>}</> : <p>Select a comment to view its full conversation and reply.</p>}</div>
         </div>
       </section>}
 
