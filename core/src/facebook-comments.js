@@ -82,14 +82,24 @@ async function saveComment(comment, postId, parentId = null) {
   return !!result.rows[0]?.inserted;
 }
 
+async function syncCommentReplies(parentId, postId, depth = 0) {
+  if (depth >= 5) return 0;
+  const replies = await pages(`${parentId}/comments`, { fields: "id,message,from{id,name},created_time,can_comment,comment_count" });
+  let imported = 0;
+  for (const reply of replies.rows) {
+    if (await saveComment(reply, postId, String(parentId))) imported++;
+    imported += await syncCommentReplies(String(reply.id), postId, depth + 1);
+  }
+  return imported;
+}
+
 async function syncPost(postId) {
   const fields = "id,message,from{id,name},created_time,can_comment,comment_count";
   const top = await pages(`${postId}/comments`, { fields });
   let importedComments = 0, importedReplies = 0;
   for (const comment of top.rows) {
     if (await saveComment(comment, postId)) importedComments++;
-    const replies = await pages(`${comment.id}/comments`, { fields: "id,message,from{id,name},created_time,can_comment" });
-    for (const reply of replies.rows) if (await saveComment(reply, postId, String(comment.id))) importedReplies++;
+    importedReplies += await syncCommentReplies(String(comment.id), postId);
   }
   return { importedComments, importedReplies };
 }
@@ -170,7 +180,13 @@ export async function getFacebookCommentThread(commentId) {
   const root = await query("select * from nova_facebook_comments where comment_id=$1", [String(commentId)]);
   if (!root.rows[0]) return null;
   const parentId = root.rows[0].parent_comment_id || root.rows[0].comment_id;
-  const thread = await query("select * from nova_facebook_comments where comment_id=$1 or parent_comment_id=$1 order by created_time asc nulls last", [parentId]);
+  const thread = await query(`with recursive conversation as (
+    select * from nova_facebook_comments where comment_id=$1
+    union all
+    select child.* from nova_facebook_comments child
+      join conversation parent on child.parent_comment_id=parent.comment_id
+  )
+  select * from conversation order by created_time asc nulls last`, [parentId]);
   return { comment: root.rows[0], thread: thread.rows };
 }
 
