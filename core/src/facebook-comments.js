@@ -6,7 +6,7 @@ const PAGE_ID = process.env.FB_PAGE_ID;
 
 async function graph(path, params = {}) {
   const token = await getPageAccessToken();
-  const url = new URL(`https://graph.facebook.com/${VERSION}/${path}`);
+  const url = /^https:\/\//i.test(path) ? new URL(path) : new URL(`https://graph.facebook.com/${VERSION}/${path}`);
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) });
   const data = await response.json().catch(() => ({}));
@@ -107,7 +107,7 @@ export async function syncFacebookComments({ mode = "recent", maxPosts = 10 } = 
 
   if (mode === "backfill") {
     const saved = await getBackfillCursor();
-    const first = await graph(saved.nextUrl ? saved.nextUrl.replace(`https://graph.facebook.com/${VERSION}/`, "") : `${PAGE_ID}/posts`, saved.nextUrl ? {} : { fields, limit: Math.min(Math.max(Number(maxPosts) || 10, 1), 25) });
+    const first = await graph(saved.nextUrl || `${PAGE_ID}/posts`, saved.nextUrl ? {} : { fields, limit: Math.min(Math.max(Number(maxPosts) || 10, 1), 25) });
     posts = first.data || [];
     hasMore = !!first.paging?.next;
     cursor = first.paging?.next || null;
@@ -129,7 +129,7 @@ export async function syncFacebookComments({ mode = "recent", maxPosts = 10 } = 
     await setBackfillCursor(hasMore ? { nextUrl: cursor, complete: false } : { nextUrl: null, complete: true });
   } else {
     // Revisit known older posts too, so replies added later to old threads are discovered.
-    const known = await query("select distinct post_id from nova_facebook_comments order by post_id limit 100");
+    const known = await query("select post_id from nova_facebook_comments group by post_id order by max(created_time) desc nulls last limit 100");
     for (const row of known.rows) {
       if (posts.some((post) => String(post.id) === row.post_id)) continue;
       const counts = await syncPost(row.post_id);
