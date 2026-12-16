@@ -82,6 +82,42 @@ export default function App() {
     } catch (e) { setNotice(e.message); }
   };
 
+  const attachImage = async (item, file) => {
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) { setNotice("Choose an image smaller than 8 MB."); return; }
+    setBusy(true); setNotice("");
+    try {
+      let imageBlob = file;
+      if (file.type === "image/svg+xml" || file.name.toLowerCase().endsWith(".svg")) {
+        const url = URL.createObjectURL(file);
+        try {
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.min(img.naturalWidth || 1200, 2400);
+          canvas.height = Math.min(img.naturalHeight || 1200, 2400);
+          const context = canvas.getContext("2d");
+          context.drawImage(img, 0, 0, canvas.width, canvas.height);
+          imageBlob = await new Promise((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Could not convert the SVG poster to PNG.")), "image/png"));
+        } finally { URL.revokeObjectURL(url); }
+      }
+      if (!["image/png", "image/jpeg", "image/webp"].includes(imageBlob.type)) throw new Error("Use a PNG, JPEG, WebP or SVG image.");
+      if (imageBlob.size > 8 * 1024 * 1024) throw new Error("Converted image exceeds the 8 MB limit.");
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read the selected image."));
+        reader.readAsDataURL(imageBlob);
+      });
+      const encoded = String(dataUrl).split(",")[1];
+      await call(`/api/queue/${item.id}/media`, "POST", { mimeType: imageBlob.type, data: encoded, altText: item.title || "NOVA post image" });
+      setNotice("Image attached to the queued post. Facebook will use it when the post publishes.");
+      await refresh();
+    } catch (e) { setNotice(e.message); }
+    finally { setBusy(false); }
+  };
+
   const selected = conversations.find((c) => c.id === selectedConversation);
   const inbox = useMemo(() => conversations.filter((c) => c.kind === "human"), [conversations]);
 
@@ -157,6 +193,10 @@ export default function App() {
         <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>
         {queue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
+          {i.media && <small className="line">Image attached · {i.media.mimeType || "image"}</small>}
+          <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />
+          </label>
           {i.scheduling?.map((j, n) => <small key={n} className="line">{j.platform}: {j.scheduled_at ? new Date(j.scheduled_at).toLocaleString() : j.note}</small>)}
           {i.results && Object.entries(i.results).map(([p, r]) => <small key={p} className="line">{p}: {r.ok ? "published" : r.note}</small>)}
           {(i.status === "pending" || i.status === "failed") && <div className="row"><button className="go" onClick={async () => { try { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Approve & schedule</button><button onClick={async () => { try { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Reject</button></div>}
