@@ -35,6 +35,13 @@ async function pages(path, params = {}, maxPages = 100) {
 }
 
 export async function ensureFacebookCommentsSchema() {
+  await query(`create table if not exists nova_facebook_posts (
+    post_id text primary key,
+    message text not null default '',
+    created_time timestamptz,
+    permalink_url text,
+    synced_at timestamptz not null default now()
+  )`);
   await query(`create table if not exists nova_facebook_comments (
     comment_id text primary key,
     post_id text not null,
@@ -119,6 +126,9 @@ export async function syncFacebookComments({ mode = "recent", maxPosts = 10 } = 
 
   let importedComments = 0, importedReplies = 0, processedPosts = 0;
   for (const post of posts) {
+    await query(`insert into nova_facebook_posts(post_id,message,created_time,permalink_url,synced_at)
+      values($1,$2,$3,$4,now()) on conflict(post_id) do update set message=excluded.message,permalink_url=excluded.permalink_url,synced_at=now()`,
+      [String(post.id), String(post.message || ""), post.created_time || null, post.permalink_url || null]);
     const counts = await syncPost(String(post.id));
     importedComments += counts.importedComments;
     importedReplies += counts.importedReplies;
@@ -129,7 +139,7 @@ export async function syncFacebookComments({ mode = "recent", maxPosts = 10 } = 
     await setBackfillCursor(hasMore ? { nextUrl: cursor, complete: false } : { nextUrl: null, complete: true });
   } else {
     // Revisit known older posts too, so replies added later to old threads are discovered.
-    const known = await query("select post_id from nova_facebook_comments group by post_id order by max(created_time) desc nulls last limit 100");
+    const known = await query("select post_id from nova_facebook_posts order by created_time desc nulls last limit 200");
     for (const row of known.rows) {
       if (posts.some((post) => String(post.id) === row.post_id)) continue;
       const counts = await syncPost(row.post_id);
@@ -147,10 +157,10 @@ export async function listFacebookComments({ search = "", limit = 200 } = {}) {
   await ensureFacebookCommentsSchema();
   const values = [];
   let where = "";
-  if (search) { values.push(`%${String(search).slice(0, 150)}%`); where = "where c.message ilike $1 or c.from_name ilike $1"; }
+  if (search) { values.push(`%${String(search).slice(0, 150)}%`); where = "where (c.message ilike $1 or c.from_name ilike $1 or exists(select 1 from nova_facebook_comments r where r.parent_comment_id=c.comment_id and (r.message ilike $1 or r.from_name ilike $1)))"; }
   values.push(Math.min(Math.max(Number(limit) || 200, 1), 500));
-  const result = await query(`select c.*,p.message as post_message from nova_facebook_comments c
-    left join lateral (select message from nova_facebook_comments x where x.comment_id=c.post_id limit 1) p on true
+  const result = await query(`select c.*,p.message as post_message,p.permalink_url from nova_facebook_comments c
+    left join nova_facebook_posts p on p.post_id=c.post_id
     ${where} order by c.created_time desc nulls last limit $${values.length}`, values);
   return result.rows;
 }
