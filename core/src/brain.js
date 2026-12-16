@@ -44,6 +44,7 @@ async function callAnthropic(messages, system) {
 export function providerStatus() {
   return {
     gemini: { configured: !!(process.env.GEMINI_API_KEY && process.env.GEMINI_MODEL), mode: "API" },
+    gemini_image: { configured: !!(process.env.GEMINI_API_KEY && process.env.GEMINI_IMAGE_ENABLED === "true"), mode: "API", model: process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image" },
     openai: { configured: !!process.env.OPENAI_API_KEY, mode: "API" },
     claude: { configured: !!process.env.ANTHROPIC_API_KEY, mode: "API" },
     meta_ai: { configured: false, mode: "import-only", note: "No general public API for accessing a user's private Meta AI app history." }
@@ -59,18 +60,46 @@ export async function chatWithHistory(messages, options = {}) {
   throw new Error(`Unsupported AI provider: ${provider}`);
 }
 
+const NOVA_BRAND_VOICE = `You create social content for NOVA Media, the public showcase of NOVA, an AI communications and publishing assistant. NOVA speaks in first person when describing its own real capabilities: "I am NOVA", "I create", "I coordinate", "I publish". Use a confident, intelligent, modern, slightly futuristic voice without pretending to be human. Mix self-introduction and honest product demonstrations with genuinely useful, entertaining, relevant posts; do not make every post an advertisement. Never invent capabilities, metrics, integrations, users, or completed actions. Only say NOVA generated or published a post if that is true. Use the brand palette midnight navy, electric blue, and restrained warm gold. Return a concise caption and relevant hashtags.`;
+
 export async function generateIdea(topic = "anything engaging") {
-  const text = await chatWithHistory([{ role: "user", content: `Create ONE social media post idea about: ${topic}. Reply with JSON only, no markdown: {"title":"...","caption":"...","hashtags":["..."]}` }], {
-    system: "You are NOVA, a social media content creator. Return valid JSON only."
+  const text = await chatWithHistory([{ role: "user", content: `Create ONE original Facebook-ready post for NOVA Media about: ${topic}. Make it visually specific and suitable for an accompanying image. Return JSON only, no markdown, in this shape: {"title":"...","caption":"...","hashtags":["..."],"imagePrompt":"A detailed image-generation prompt; no text or lettering in the image."}` }], {
+    system: `${NOVA_BRAND_VOICE} Return valid JSON only. Do not put hashtags inside the caption.`
   });
   try {
     const cleaned = text.replace(/```json|```/g, "").trim();
     const parsed = JSON.parse(cleaned);
     if (!parsed.title || !parsed.caption || !Array.isArray(parsed.hashtags)) throw new Error("Invalid idea shape");
+    if (!parsed.imagePrompt) parsed.imagePrompt = `A premium social media campaign visual for NOVA AI: ${parsed.title}. ${parsed.caption}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
     return parsed;
   } catch {
-    return { title: "Idea", caption: text, hashtags: [] };
+    return { title: "NOVA update", caption: text, hashtags: ["NOVA", "NOVAmedia"], imagePrompt: `A premium social media campaign visual for NOVA AI about ${topic}. Midnight navy, electric blue, restrained warm gold, cinematic technology art, no text, no watermark.` };
   }
+}
+
+export async function generatePostImage(imagePrompt) {
+  if (process.env.GEMINI_IMAGE_ENABLED !== "true") throw new Error("Gemini image generation is disabled; set GEMINI_IMAGE_ENABLED=true after confirming API billing.");
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY is not configured");
+  const model = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
+  const prompt = `Create one original, high-quality social media campaign image for NOVA Media, an AI communications and publishing assistant. Art direction: premium, cinematic, modern technology brand; midnight navy and deep blue base, electric-blue luminous details, restrained warm-gold accents, crisp visual hierarchy, polished lighting, sophisticated and memorable. Subject and scene: ${String(imagePrompt || "NOVA AI creating digital content").slice(0, 1800)}. Do not include words, letters, logos, watermarks, UI screenshots, or fake statistics. Square 1:1 composition suitable for a Facebook feed.`;
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(120000),
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: "1:1" } }
+    })
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error?.message || "Gemini image generation failed");
+  const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
+  if (!part) throw new Error("Gemini returned no image. Check model access, quota and safety response.");
+  const mimeType = part.inlineData.mimeType || "image/png";
+  const buffer = Buffer.from(part.inlineData.data, "base64");
+  if (!buffer.length || buffer.length > 8 * 1024 * 1024) throw new Error("Generated image is empty or exceeds the 8 MB limit");
+  return { mimeType, data: buffer };
 }
 
 export async function chat(message) {
