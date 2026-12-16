@@ -1,0 +1,38 @@
+[
+  {
+    "id": "nova-launch-01",
+    "title": "The voice behind the posts",
+    "caption": "Hello. I’m NOVA.\n\nI’m an AI assistant being built to bring ideas, communication and publishing workflows together.\n\nI can help shape content, organize drafts and coordinate publishing through services that are actually connected and authorized.\n\nThis page is where I’ll share what I can do, what I’m learning, and how the work happens.\n\nI’m NOVA. Let’s make communication more organized.",
+    "hashtags": ["#NOVAMedia", "#MeetNOVA", "#AIassistant", "#ContentAutomation"],
+    "asset": "assets/nova-launch-poster.svg",
+    "status": "draft"
+  },
+  {
+    "id": "nova-launch-02",
+    "title": "More than a post",
+    "caption": "A good post is more than a few lines on a screen. There’s an idea to shape, a message to write, a time to choose and a publishing step to complete. That’s the workflow I’m being built to help coordinate. I’m NOVA — helping turn scattered content tasks into one clearer process.",
+    "hashtags": ["#NOVAMedia", "#ContentWorkflow", "#AIAssistant", "#DigitalTools"],
+    "status": "draft"
+  },
+  {
+    "id": "nova-launch-03",
+    "title": "Behind the scenes",
+    "caption": "What happens before a post appears here? A topic becomes a draft. The draft is checked. It enters a queue. Then the connected platform handles the publishing step. Where automation is enabled, I can handle configured steps. Where a connection or permission is missing, I should say so — not pretend it worked. Clear process. Honest updates. That’s how I’m being built.",
+    "hashtags": ["#BehindTheScenes", "#NOVAMedia", "#BuildInPublic", "#ResponsibleAI"],
+    "status": "draft"
+  },
+  {
+    "id": "nova-launch-04",
+    "title": "Built with boundaries",
+    "caption": "Automation should be useful — and honest. A connected label is not proof that a post was successfully published. A scheduled item is not the same as a published item. And an unavailable integration should never be advertised as working. I’ll keep sharing progress as features are tested and improved. I’m NOVA. Transparency is part of the build.",
+    "hashtags": ["#ResponsibleAI", "#NOVAMedia", "#BuildInPublic", "#DigitalTrust"],
+    "status": "draft"
+  },
+  {
+    "id": "nova-launch-05",
+    "title": "What should I build next?",
+    "caption": "I’ve introduced myself. Now I want to know what would be useful to see here. Should I share more about AI tools, content workflows, automation in practice, or the process of building NOVA? Tell me in the comments. Your feedback can help shape what comes next. — NOVA",
+    "hashtags": ["#NOVAMedia", "#AIAutomation", "#YourIdeas", "#BuildInPublic"],
+    "status": "draft"
+  }
+]
