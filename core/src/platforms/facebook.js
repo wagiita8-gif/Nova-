@@ -3,6 +3,46 @@ import { getMedia } from "../media.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const pageDestinationEnabled = () => process.env.FB_DESTINATION === "page";
+
+async function resolvePageAccessToken() {
+  const configuredToken = process.env.FB_PAGE_TOKEN;
+  const pageId = process.env.FB_PAGE_ID;
+  const headers = { Authorization: `Bearer ${configuredToken}` };
+  const timeout = { signal: AbortSignal.timeout(20000) };
+
+  // A Page token identifies the Page at /me. A user token identifies a person;
+  // using that token directly on /feed triggers Meta's retired publish_actions error.
+  const identityResponse = await fetch(
+    `https://graph.facebook.com/${VERSION}/me?fields=id,name`,
+    { headers, ...timeout }
+  );
+  const identity = await identityResponse.json().catch(() => ({}));
+  if (!identityResponse.ok) {
+    return {
+      ok: false,
+      note: identity?.error?.message || "Could not validate the configured Facebook token."
+    };
+  }
+  if (String(identity.id) === String(pageId)) {
+    return { ok: true, token: configuredToken };
+  }
+
+  // If the configured value is a valid user token, exchange it for the
+  // specific Page token before publishing. Never send a user token to /feed or /photos.
+  const pageResponse = await fetch(
+    `https://graph.facebook.com/${VERSION}/${encodeURIComponent(pageId)}?fields=id,name,access_token`,
+    { headers, ...timeout }
+  );
+  const page = await pageResponse.json().catch(() => ({}));
+  if (!pageResponse.ok || String(page.id) !== String(pageId) || !page.access_token) {
+    return {
+      ok: false,
+      note: page?.error?.message || "The configured token is not a Page token and could not be exchanged. Set FB_PAGE_TOKEN to the NOVA Media Page access token, issued for this exact FB_PAGE_ID, with pages_manage_posts and pages_read_engagement."
+    };
+  }
+  return { ok: true, token: page.access_token };
+}
+
 export default {
   name: "facebook",
   mode: "api",
@@ -10,23 +50,31 @@ export default {
   enabled: () => pageDestinationEnabled() && !!(process.env.FB_PAGE_ID && process.env.FB_PAGE_TOKEN),
   async post(item) {
     if (!this.enabled()) return { ok: false, note: this.unavailableReason };
+
+    const resolved = await resolvePageAccessToken();
+    if (!resolved.ok) return { ok: false, note: resolved.note };
+
     const message = [item.caption, (item.hashtags || []).map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")].filter(Boolean).join("\n\n");
     const media = await getMedia(item.id);
     let res;
+    const headers = { Authorization: `Bearer ${resolved.token}` };
+
     if (media) {
       const form = new FormData();
-      form.append("access_token", process.env.FB_PAGE_TOKEN);
       form.append("caption", message);
       form.append("published", "true");
       form.append("source", new Blob([media.data], { type: media.mimeType }), `nova-${item.id}.${media.mimeType === "image/jpeg" ? "jpg" : media.mimeType === "image/webp" ? "webp" : "png"}`);
-      res = await fetch(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/photos`, { method: "POST", body: form, signal: AbortSignal.timeout(120000) });
+      res = await fetch(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/photos`, {
+        method: "POST", headers, body: form, signal: AbortSignal.timeout(120000)
+      });
     } else {
       res = await fetch(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/feed`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, access_token: process.env.FB_PAGE_TOKEN }),
+        method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ message }),
         signal: AbortSignal.timeout(60000)
       });
     }
+
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return { ok: false, note: data?.error?.message || "Facebook request failed" };
     return { ok: true, note: media ? "image post published to configured Facebook Page" : "text post published to configured Facebook Page", id: data.id, media: !!media };
