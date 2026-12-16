@@ -1,12 +1,17 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 const API = import.meta.env.VITE_API || "http://localhost:3001";
-const call = (path, method = "GET", body) =>
-  fetch(API + path, {
+const call = async (path, method = "GET", body) => {
+  const key = sessionStorage.getItem("nova_api_key") || "";
+  const response = await fetch(API + path, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  }).then((r) => r.json());
+    headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  return data;
+};
 
 export default function App() {
   const [tab, setTab] = useState("queue");
@@ -16,162 +21,198 @@ export default function App() {
   const [topic, setTopic] = useState("");
   const [msg, setMsg] = useState("");
   const [chat, setChat] = useState([]);
+  const [chatConversationId, setChatConversationId] = useState("");
+  const [chatProvider, setChatProvider] = useState("");
   const [busy, setBusy] = useState(false);
   const [schedule, setSchedule] = useState({ timezone: "Africa/Nairobi", platforms: {} });
   const [jobs, setJobs] = useState([]);
-  const [platformStatus, setPlatformStatus] = useState({});
   const [scheduleBusy, setScheduleBusy] = useState(false);
   const [recommendations, setRecommendations] = useState(null);
+  const [platforms, setPlatforms] = useState({});
+  const [conversations, setConversations] = useState([]);
+  const [selectedConversation, setSelectedConversation] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [replyText, setReplyText] = useState("");
+  const [importText, setImportText] = useState("");
+  const [historySearch, setHistorySearch] = useState("");
+  const [notice, setNotice] = useState("");
+  const [apiKey, setApiKey] = useState(sessionStorage.getItem("nova_api_key") || "");
+  const [aiProviders, setAiProviders] = useState(null);
 
   const refresh = async () => {
     try {
-      setStatus(await call("/api/status"));
-      setQueue(await call("/api/queue"));
-      setLog(await call("/api/log"));
-      const [s, j, p] = await Promise.all([call("/api/schedule"), call("/api/schedule/jobs"), call("/api/platforms")]);
-      setSchedule(s); setJobs(j); setPlatformStatus(p);
-    } catch {}
+      const [s, q, l, sch, j, p, c, ai] = await Promise.all([
+        call("/api/status"), call("/api/queue"), call("/api/log"), call("/api/schedule"),
+        call("/api/schedule/jobs"), call("/api/platforms"), call("/api/conversations"), call("/api/ai/providers")
+      ]);
+      setStatus(s); setQueue(q); setLog(l); setSchedule(sch); setJobs(j); setPlatforms(p); setConversations(c); setAiProviders(ai);
+      if (!chatConversationId) {
+        const existing = c.find((x) => x.kind === "assistant" && x.platform === "nova");
+        if (existing) setChatConversationId(existing.id);
+      }
+      if (!selectedConversation && c.length) setSelectedConversation(c[0].id);
+    } catch (error) { setNotice(error.message); }
   };
-  useEffect(() => { refresh(); const t = setInterval(refresh, 5000); return () => clearInterval(t); }, []);
+
+  useEffect(() => { refresh(); const t = setInterval(refresh, 10000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    if (!selectedConversation) { setMessages([]); return; }
+    call(`/api/conversations/${selectedConversation}/messages`).then(setMessages).catch((e) => setNotice(e.message));
+  }, [selectedConversation]);
+  useEffect(() => {
+    if (!chatConversationId) return;
+    call(`/api/conversations/${chatConversationId}/messages`).then((rows) => setChat(rows.map((m) => ({ from: m.role === "assistant" ? "nova" : "you", text: m.content })))).catch(() => {});
+  }, [chatConversationId]);
 
   const generate = async () => {
-    setBusy(true);
-    await call("/api/ideas/generate", "POST", { topic });
-    setBusy(false);
-    refresh();
+    setBusy(true); setNotice("");
+    try { await call("/api/ideas/generate", "POST", { topic }); setTopic(""); await refresh(); }
+    catch (e) { setNotice(e.message); }
+    finally { setBusy(false); }
   };
+
   const send = async () => {
     if (!msg.trim()) return;
-    const mine = msg; setMsg("");
-    setChat((c) => [...c, { from: "you", text: mine }]);
-    const r = await call("/api/chat", "POST", { message: mine });
-    setChat((c) => [...c, { from: "nova", text: r.reply || r.error }]);
+    const mine = msg; setMsg(""); setChat((c) => [...c, { from: "you", text: mine }]);
+    try {
+      const r = await call("/api/chat", "POST", { message: mine, conversationId: chatConversationId || undefined, provider: chatProvider || undefined });
+      setChatConversationId(r.conversationId);
+      setChat((c) => [...c, { from: "nova", text: r.reply }]);
+      refresh();
+    } catch (e) { setNotice(e.message); }
+  };
+
+  const selected = conversations.find((c) => c.id === selectedConversation);
+  const inbox = useMemo(() => conversations.filter((c) => c.kind === "human"), [conversations]);
+
+  const sendReply = async () => {
+    if (!replyText.trim() || !selected) return;
+    try {
+      await call(`/api/conversations/${selected.id}/send`, "POST", { message: replyText });
+      setReplyText(""); setMessages(await call(`/api/conversations/${selected.id}/messages`));
+      setNotice("Message sent."); refresh();
+    } catch (e) { setNotice(e.message); }
+  };
+
+  const exportHistory = async (conversation) => {
+    try {
+      const data = await call(`/api/conversations/${conversation.id}/export`);
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url; link.download = `nova-${conversation.platform}-${conversation.id}.json`;
+      link.click(); URL.revokeObjectURL(url);
+    } catch (e) { setNotice(e.message); }
+  };
+
+  const deleteHistory = async (conversation) => {
+    if (!window.confirm(`Delete the stored conversation “${conversation.title}”? This cannot be undone.`)) return;
+    try {
+      await call(`/api/conversations/${conversation.id}`, "DELETE");
+      if (selectedConversation === conversation.id) setSelectedConversation("");
+      setNotice("Conversation deleted."); refresh();
+    } catch (e) { setNotice(e.message); }
+  };
+
+  const searchHistory = async () => {
+    try { setConversations(await call(`/api/conversations?search=${encodeURIComponent(historySearch)}`)); }
+    catch (e) { setNotice(e.message); }
+  };
+
+  const importHistory = async () => {
+    try {
+      const payload = JSON.parse(importText);
+      const result = await call("/api/conversations/import", "POST", payload);
+      setImportText(""); setNotice(`Imported ${result.imported} messages.`); await refresh(); setSelectedConversation(result.conversation.id);
+    } catch (e) { setNotice(e instanceof SyntaxError ? "Import must be valid JSON." : e.message); }
   };
 
   return (
     <div className="app">
       <header>
-        <h1>Nova</h1>
-        <button className={status.paused ? "go" : "stop"}
-          onClick={async () => { await call(status.paused ? "/api/resume" : "/api/pause", "POST"); refresh(); }}>
-          {status.paused ? "Resume" : "Pause"}
+        <div><h1>NOVA</h1><small>AI assistant · communications · publishing</small></div>
+        <button className={status.paused ? "go" : "stop"} onClick={async () => { try { await call(status.paused ? "/api/resume" : "/api/pause", "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>
+          {status.paused ? "Resume publishing" : "Pause publishing"}
         </button>
       </header>
 
-      <label className="row">
-        <input type="checkbox" checked={status.autoApprove}
-          onChange={async (e) => { await call("/api/auto-approve", "POST", { value: e.target.checked }); refresh(); }} />
-        Auto-approve generated posts (publishes at scheduled time)
+      <details className="auth-panel">
+        <summary>Connection & security</summary>
+        <label>Private NOVA API key (only needed when production authentication is enabled)
+          <input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); sessionStorage.setItem("nova_api_key", e.target.value); }} placeholder="Enter NOVA_API_KEY" />
+        </label>
+      </details>
+      {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
+
+      <label className="row toggle">
+        <input type="checkbox" checked={status.autoApprove} onChange={async (e) => { try { await call("/api/auto-approve", "POST", { value: e.target.checked }); refresh(); } catch (err) { setNotice(err.message); } }} />
+        Auto-approve generated content and schedule it (publishes at the configured time)
       </label>
 
       <nav>
-        {["queue", "schedule", "chat", "log"].map((t) => (
-          <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>
-        ))}
+        {["queue", "schedule", "chat", "inbox", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
-      {tab === "queue" && (
-        <section>
-          <div className="row">
-            <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Topic (optional)" />
-            <button onClick={generate} disabled={busy}>{busy ? "Thinking..." : "New idea"}</button>
-          </div>
-          {queue.map((i) => (
-            <div className="card" key={i.id}>
-              <b>{i.title}</b>
-              <p>{i.caption}</p>
-              <small>{(i.hashtags || []).join(" ")} · {i.status}</small>
-              {i.scheduling && i.scheduling.map((entry, index) => (
-                <small key={entry.platform || index} style={{ display: "block" }}>
-                  {entry.platform}: {entry.scheduled_at ? new Date(entry.scheduled_at).toLocaleString() + " · " + entry.status : entry.note}
-                </small>
-              ))}
-              {i.results && Object.entries(i.results).map(([p, r]) => (
-                <small key={p} style={{ display: "block" }}>{p}: {r.ok ? "ok" : r.note}</small>
-              ))}
-              {(i.status === "pending" || i.status === "failed" || i.status === "approved_waiting_schedule") && (
-                <div className="row">
-                  <button className="go" onClick={async () => { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); }}>{i.status === "failed" ? "Retry" : i.status === "approved_waiting_schedule" ? "Schedule" : "Approve"}</button>
-                  <button onClick={async () => { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); }}>Reject</button>
-                </div>
-              )}
-            </div>
-          ))}
-        </section>
-      )}
+      {tab === "queue" && <section>
+        <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>
+        {queue.map((i) => <div className="card" key={i.id}>
+          <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
+          {i.scheduling?.map((j, n) => <small key={n} className="line">{j.platform}: {j.scheduled_at ? new Date(j.scheduled_at).toLocaleString() : j.note}</small>)}
+          {i.results && Object.entries(i.results).map(([p, r]) => <small key={p} className="line">{p}: {r.ok ? "published" : r.note}</small>)}
+          {(i.status === "pending" || i.status === "failed") && <div className="row"><button className="go" onClick={async () => { try { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Approve & schedule</button><button onClick={async () => { try { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Reject</button></div>}
+        </div>)}
+      </section>}
 
-      {tab === "schedule" && (
-        <section>
-          <h2>Independent platform schedules</h2>
-          <p>Timezone: Africa/Nairobi. Configure each platform separately. NOVA prepares the next day's posts automatically.</p>
-          <button disabled={scheduleBusy} onClick={async () => {
-            setScheduleBusy(true);
-            const r = await call("/api/schedule/recommend", "POST", {});
-            setRecommendations(r);
-            setScheduleBusy(false);
-          }}>{scheduleBusy ? "Analysing..." : "Ask NOVA for AI time recommendations"}</button>
-          {recommendations && <div className="card">
-            <b>AI suggestions — estimates, not proven best times</b>
-            <p>{recommendations.disclaimer}</p>
-            {Object.entries(recommendations.platforms || {}).map(([name, cfg]) => (
-              <div key={name}>
-                <b>{name}</b>: days {(cfg.days || []).join(", ")} · {(cfg.times || []).join(", ")}
-                <small style={{display:"block"}}>{cfg.reason}</small>
-                <button onClick={() => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: cfg.days || [], times: cfg.times || [] } } }))}>Use these times</button>
-              </div>
-            ))}
-          </div>}
-          {Object.entries(schedule.platforms || {}).map(([name, cfg]) => (
-            <div className="card" key={name}>
-              <label className="row">
-                <input type="checkbox" checked={!!cfg.enabled} disabled={!platformStatus[name]?.available}
-                  onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], enabled: e.target.checked } } }))} />
-                <b>{name}</b>
-              </label>
-              <small>{platformStatus[name]?.available ? "Publishing adapter connected" : "Not connected yet — scheduling is disabled until publishing is implemented/configured."}</small>
-              <small>Days (1=Mon … 7=Sun), comma separated</small>
-              <input value={(cfg.days || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: e.target.value.split(",").map(Number).filter((n) => n >= 1 && n <= 7) } } }))} />
-              <small>Posting times, 24-hour format, comma separated</small>
-              <input value={(cfg.times || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], times: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) } } }))} placeholder="09:00,18:30" />
-            </div>
-          ))}
-          <button className="go" disabled={scheduleBusy} onClick={async () => {
-            setScheduleBusy(true);
-            const result = await call("/api/schedule", "PUT", schedule);
-            setSchedule(result);
-            setScheduleBusy(false);
-            refresh();
-          }}>{scheduleBusy ? "Saving..." : "Save schedules"}</button>
-          <h3>Upcoming publishing jobs</h3>
-          {jobs.map((j) => <div className="card" key={j.id}>
-            <b>{j.platform}</b> · {j.status}
-            <small style={{display:"block"}}>{new Date(j.scheduled_at).toLocaleString()}</small>
-            <small>Item: {j.item_id} · Attempts: {j.attempts}</small>
-          </div>)}
-          {!jobs.length && <p>No publishing jobs scheduled yet.</p>}
-        </section>
-      )}
+      {tab === "schedule" && <section>
+        <h2>Central publishing calendar</h2><p>Timezone: Africa/Nairobi. NOVA prepares content for the next day. Only connected platforms can be scheduled.</p>
+        <button disabled={scheduleBusy} onClick={async () => { setScheduleBusy(true); try { setRecommendations(await call("/api/schedule/recommend", "POST", {})); } catch (e) { setNotice(e.message); } finally { setScheduleBusy(false); } }}>{scheduleBusy ? "Analysing…" : "Get AI time recommendations"}</button>
+        {recommendations && <div className="card"><b>AI suggestions — estimates, not proven best times</b><p>{recommendations.disclaimer}</p>{Object.entries(recommendations.platforms || {}).map(([name, cfg]) => <div key={name} className="recommendation"><b>{name}</b>: {(cfg.days || []).join(", ")} · {(cfg.times || []).join(", ")}<small className="line">{cfg.reason}</small><button disabled={!platforms[name]?.enabled} onClick={() => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: cfg.days || [], times: cfg.times || [] } } }))}>Use suggested times</button></div>)}</div>}
+        {Object.entries(schedule.platforms || {}).map(([name, cfg]) => <div className="card" key={name}>
+          <label className="row"><input type="checkbox" checked={!!cfg.enabled} disabled={!platforms[name]?.enabled} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], enabled: e.target.checked } } }))} /><b>{name}</b><span className={platforms[name]?.enabled ? "state good" : "state bad"}>{platforms[name]?.enabled ? "Connected" : "Unavailable"}</span></label>
+          <small>Days (1=Mon…7=Sun)</small><input value={(cfg.days || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], days: e.target.value.split(",").map(Number).filter((n) => n >= 1 && n <= 7) } } }))} />
+          <small>Times (24-hour format)</small><input value={(cfg.times || []).join(",")} onChange={(e) => setSchedule((s) => ({ ...s, platforms: { ...s.platforms, [name]: { ...s.platforms[name], times: e.target.value.split(",").map((v) => v.trim()).filter(Boolean) } } }))} placeholder="09:00,18:30" />
+        </div>)}
+        <button className="go" disabled={scheduleBusy} onClick={async () => { setScheduleBusy(true); try { setSchedule(await call("/api/schedule", "PUT", schedule)); setNotice("Schedules saved."); } catch (e) { setNotice(e.message); } finally { setScheduleBusy(false); } }}>{scheduleBusy ? "Saving…" : "Save schedules"}</button>
+        <h3>Publishing jobs</h3>{jobs.map((j) => <div className="card" key={j.id}><b>{j.platform}</b> · {j.status}<small className="line">{new Date(j.scheduled_at).toLocaleString()} · Item {j.item_id} · Attempts {j.attempts}</small>{["failed", "needs_review"].includes(j.status) && <button onClick={async () => { if (!window.confirm("Check the platform first. Confirm this post was NOT published, then retry?")) return; try { await call(`/api/schedule/jobs/${j.id}/retry`, "POST", { verifiedNotPublished: true }); setNotice("Job queued for retry."); refresh(); } catch (e) { setNotice(e.message); } }}>Retry after checking platform</button>}</div>)}{!jobs.length && <p>No publishing jobs scheduled.</p>}
+      </section>}
 
-      {tab === "chat" && (
-        <section>
-          {chat.map((c, i) => <div key={i} className={"bubble " + c.from}>{c.text}</div>)}
-          <div className="row">
-            <input value={msg} onChange={(e) => setMsg(e.target.value)} placeholder="Talk to Nova" />
-            <button onClick={send}>Send</button>
-          </div>
-        </section>
-      )}
+      {tab === "chat" && <section>
+        <div className="row spread"><div><h2>Talk to NOVA</h2><p>Chats are saved in NOVA's conversation history.</p></div><button onClick={async () => { try { const c = await call("/api/conversations", "POST", { kind: "assistant", platform: "nova", title: "New NOVA chat" }); setChatConversationId(c.id); setChat([]); } catch (e) { setNotice(e.message); } }}>New chat</button></div>
+        <label className="provider-select">AI model
+          <select value={chatProvider} onChange={(e) => setChatProvider(e.target.value)}>
+            <option value="">Default ({aiProviders?.active || "gemini"})</option>
+            {Object.entries(aiProviders?.providers || {}).filter(([name, p]) => p.configured && name !== "meta_ai").map(([name]) => <option key={name} value={name === "openai" ? "openai" : name === "claude" ? "claude" : "gemini"}>{name}</option>)}
+          </select>
+        </label>
+        {chat.map((c, i) => <div key={i} className={`bubble ${c.from}`}>{c.text}</div>)}
+        <div className="row"><input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message NOVA…" /><button onClick={send}>Send</button></div>
+      </section>}
 
-      {tab === "log" && (
-        <section>
-          {log.map((l, i) => (
-            <div className="card" key={i}>
-              <b>{l.type}</b> <small>{new Date(l.time).toLocaleString()}</small>
-              <pre>{JSON.stringify(l.details)}</pre>
-            </div>
-          ))}
-        </section>
-      )}
+      {tab === "inbox" && <section className="two-col">
+        <div><h2>Unified inbox</h2>{inbox.map((c) => <button className={`conversation ${selectedConversation === c.id ? "selected" : ""}`} key={c.id} onClick={() => setSelectedConversation(c.id)}><b>{c.contact_name || c.title}</b><small>{c.platform} · {c.last_message || "No messages"}</small></button>)}{!inbox.length && <p>No connected human conversations yet. Connect an approved messaging integration to receive messages.</p>}</div>
+        <div><h3>{selected?.contact_name || selected?.title || "Select a conversation"}</h3>{messages.map((m) => <div className={`bubble ${m.role === "assistant" ? "nova" : "you"}`} key={m.id}><small>{m.sender || m.role} · {new Date(m.created_at).toLocaleString()}</small><div>{m.content}</div></div>)}
+          {selected?.platform === "whatsapp" && <div className="row"><input value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Reply via WhatsApp Business…" /><button onClick={sendReply}>Send</button></div>}
+          {selected && selected.platform !== "whatsapp" && <small>Read-only until a supported sending integration is configured.</small>}
+        </div>
+      </section>}
+
+      {tab === "history" && <section>
+        <h2>Conversation history</h2><p>Imported, NOVA and connected-platform conversations are kept separately and searchable.</p>
+        <div className="row"><input value={historySearch} onChange={(e) => setHistorySearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && searchHistory()} placeholder="Search conversations and messages" /><button onClick={searchHistory}>Search</button><button onClick={refresh}>All</button></div>
+        <div className="history-list">{conversations.map((c) => <div className="history-entry" key={c.id}><button className="conversation" onClick={() => { setSelectedConversation(c.id); setTab("inbox"); }}><b>{c.title || c.contact_name}</b><small>{c.kind} · {c.platform} · {c.last_message || "No messages"}</small></button><div className="row"><button onClick={() => exportHistory(c)}>Export</button><button onClick={() => deleteHistory(c)}>Delete</button></div></div>)}</div>
+        <h3>Import an exported conversation</h3><p>Paste a JSON object with a title, platform/source, and a messages array. This imports a copy; it does not live-sync the external app.</p>
+        <textarea rows="8" value={importText} onChange={(e) => setImportText(e.target.value)} placeholder={'{"title":"Claude chat","platform":"claude","messages":[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]}'} />
+        <button className="go" onClick={importHistory}>Import conversation JSON</button>
+      </section>}
+
+      {tab === "connections" && <section>
+        <h2>Connected services</h2><h3>Social platforms</h3>{Object.entries(platforms).filter(([k]) => k !== "whatsapp").map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.enabled ? "good" : "bad"}`}>{p.enabled ? "Connected" : "Not connected"}</span><small className="line">{p.note}</small></div>)}
+        <div className="card"><b>WhatsApp Business</b><span className={`state ${platforms.whatsapp?.enabled ? "good" : "bad"}`}>{platforms.whatsapp?.enabled ? "Configured" : "Not configured"}</span><small className="line">{platforms.whatsapp?.note}. This uses the official Business Cloud API, not ordinary personal WhatsApp automation.</small></div>
+        <h3>AI providers</h3>{aiProviders && Object.entries(aiProviders.providers).map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.configured ? "good" : "bad"}`}>{p.configured ? "Configured" : "Unavailable"}</span><small className="line">{p.note || p.mode}</small></div>)}
+        <p>ChatGPT and Claude API connections are separate from consumer-app chat histories. Exported histories can be imported in the History tab. Meta AI is currently import-only.</p>
+      </section>}
+
+      {tab === "log" && <section>{log.map((l, i) => <div className="card" key={i}><b>{l.type}</b><small className="line">{new Date(l.time).toLocaleString()}</small><pre>{JSON.stringify(l.details, null, 2)}</pre></div>)}</section>}
     </div>
   );
 }

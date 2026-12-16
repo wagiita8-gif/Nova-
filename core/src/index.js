@@ -1,38 +1,62 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
-import { generateIdea, chat, recommendPostingTimes } from "./brain.js";
+import { timingSafeEqual, createHmac } from "node:crypto";
+import { generateIdea, chatWithHistory, recommendPostingTimes, providerStatus } from "./brain.js";
 import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, startScheduler } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, ensureSchedulerSchema, startScheduler } from "./scheduler.js";
+import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
+import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
+import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 
-const app = express();
-const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "").split(",").map((value) => value.trim()).filter(Boolean);
-if (process.env.NODE_ENV !== "production") allowedOrigins.push("http://localhost:5173", "http://127.0.0.1:5173");
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(new Error("Origin not allowed by CORS"));
-  },
-}));
-app.use(express.json());
-
-// Wrap async routes so errors return JSON instead of crashing.
-const route = (fn) => (req, res) =>
-  fn(req, res).catch((e) => res.status(500).json({ error: e.message }));
-
-async function publish(item) {
-  // Approval schedules a post; only the scheduler publishes when it is due.
-  return approveAndSchedule(item);
+if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || process.env.NOVA_API_KEY.length < 32)) {
+  throw new Error("A NOVA_API_KEY of at least 32 characters is required in production.");
 }
 
-app.get("/", (req, res) => res.send("Nova core is alive"));
+const app = express();
+const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "").split(",").map((x) => x.trim()).filter(Boolean);
+app.use(cors({ origin(origin, callback) {
+  if (!origin || process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || allowedOrigins.includes(origin)) return callback(null, true);
+  return callback(new Error("Origin not allowed by CORS"));
+} }));
+app.use(express.json({ limit: "2mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
+
+function authorized(req) {
+  if (process.env.NODE_ENV !== "production" && !process.env.NOVA_API_KEY) return true;
+  const expected = process.env.NOVA_API_KEY || "";
+  const supplied = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(expected); const b = Buffer.from(supplied);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+app.use((req, res, next) => {
+  if (req.path.startsWith("/webhooks/whatsapp")) return next();
+  if (req.path === "/" || req.path === "/health") return next();
+  if (!authorized(req)) return res.status(401).json({ error: "Unauthorized. Provide your NOVA API key as a Bearer token." });
+  next();
+});
+
+const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
+  const status = e.statusCode || 500;
+  res.status(status).json({ error: e.message || "Internal server error" });
+});
+
+async function publish(item) { return approveAndSchedule(item); }
+
+app.get("/", (req, res) => res.send("NOVA core is alive"));
+app.get("/health", (req, res) => res.json({ ok: true, service: "nova-core" }));
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
-app.get("/api/platforms", route(async (req, res) => res.json(
-  Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, { name, mode: adapter.mode, available: !!adapter.enabled() }]))
-)));
+app.get("/api/platforms", route(async (req, res) => {
+  const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
+    enabled: !!adapter.enabled(), mode: adapter.mode,
+    note: adapter.enabled() ? "Configured" : adapter.unavailableReason || "Not connected or not implemented"
+  }]));
+  details.whatsapp = { enabled: whatsappEnabled(), mode: "official-business-api", note: whatsappEnabled() ? "WhatsApp Business Cloud API configured" : "Requires WhatsApp Business Cloud API credentials" };
+  res.json(details);
+}));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
 app.post("/api/resume", route(async (req, res) => { await logEvent("resumed"); res.json(await setState({ paused: false })); }));
 app.post("/api/auto-approve", route(async (req, res) => {
@@ -42,7 +66,8 @@ app.post("/api/auto-approve", route(async (req, res) => {
 
 app.post("/api/ideas/generate", route(async (req, res) => {
   const idea = await generateIdea(req.body.topic);
-  const item = await queue.add({ ...idea, platforms: req.body.platforms || Object.keys(platforms).filter((p) => platforms[p].enabled()) });
+  const selected = Array.isArray(req.body.platforms) ? req.body.platforms.filter((p) => platforms[p]?.enabled()) : Object.keys(platforms).filter((p) => platforms[p].enabled());
+  const item = await queue.add({ ...idea, platforms: selected });
   await logEvent("idea_generated", { id: item.id, title: item.title });
   if ((await getState()).autoApprove) {
     await queue.update(item.id, { approved: true });
@@ -50,24 +75,23 @@ app.post("/api/ideas/generate", route(async (req, res) => {
   }
   res.json(await queue.get(item.id));
 }));
-
 app.get("/api/queue", route(async (req, res) => res.json(await queue.all())));
 app.post("/api/queue/:id/approve", route(async (req, res) => {
   const item = await queue.get(req.params.id);
-  if (!item) return res.status(404).json({ error: "not found" });
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
   await logEvent("approved", { id: item.id });
   await publish(item);
   res.json(await queue.get(item.id));
 }));
 app.post("/api/queue/:id/reject", route(async (req, res) => {
-  const item = await queue.get(req.params.id);
-  if (!item) return res.status(404).json({ error: "not found" });
+  const item = await queue.update(req.params.id, { status: "rejected", approved: false });
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (item.scheduleSlot) {
     const { query } = await import("./store.js");
     await query("update nova_schedule_slots set status='rejected',updated_at=now() where slot_key=$1", [item.scheduleSlot]);
   }
   await logEvent("rejected", { id: req.params.id });
-  res.json(await queue.update(req.params.id, { status: "rejected" }));
+  res.json(item);
 }));
 
 app.get("/api/schedule", route(async (req, res) => res.json(await getScheduleSettings())));
@@ -76,16 +100,150 @@ app.post("/api/schedule/recommend", route(async (req, res) => {
   const settings = await getScheduleSettings();
   const recommendations = await recommendPostingTimes(Object.keys(platforms), settings.timezone);
   await logEvent("schedule_recommendations_generated", { recommendations });
-  res.json({ ...recommendations, disclaimer: "AI estimates only; review and apply manually. Account-specific analytics are not connected." });
+  res.json({ ...recommendations, disclaimer: "AI estimates only; account-specific analytics are not connected." });
 }));
 app.get("/api/schedule/jobs", route(async (req, res) => {
+  await ensureSchedulerSchema();
   const { query } = await import("./store.js");
   const result = await query("select * from nova_publish_jobs order by scheduled_at asc limit 200");
   res.json(result.rows);
 }));
+app.post("/api/schedule/jobs/:id/retry", route(async (req, res) => {
+  if (req.body.verifiedNotPublished !== true) return res.status(400).json({ error: "Confirm that the platform did not publish this item before retrying." });
+  const { query } = await import("./store.js");
+  const updated = await query("update nova_publish_jobs set status='scheduled',scheduled_at=now(),attempts=0,result=null,updated_at=now() where id=$1 and status in ('failed','needs_review') returning *", [req.params.id]);
+  if (!updated.rows[0]) return res.status(404).json({ error: "Retryable job not found" });
+  const item = await queue.get(updated.rows[0].item_id);
+  if (item) {
+    const results = { ...(item.results || {}) };
+    delete results[updated.rows[0].platform];
+    await queue.update(item.id, { status: "scheduled", results, reviewNote: null });
+  }
+  await logEvent("publish_job_manually_retried", { jobId: updated.rows[0].id, itemId: updated.rows[0].item_id, platform: updated.rows[0].platform });
+  res.json(updated.rows[0]);
+}));
+
+// Persistent NOVA conversations and imported external histories.
+app.get("/api/conversations", route(async (req, res) => res.json(await listConversations({ platform: req.query.platform, kind: req.query.kind, search: req.query.search, limit: req.query.limit }))));
+app.post("/api/conversations", route(async (req, res) => {
+  const conversation = await createConversation({ kind: req.body.kind || "human", platform: req.body.platform || "manual", title: req.body.title || "New conversation", contactName: req.body.contactName || null, metadata: req.body.metadata || {} });
+  res.status(201).json(conversation);
+}));
+app.get("/api/conversations/:id/messages", route(async (req, res) => {
+  const conversation = await findConversation(req.params.id);
+  if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+  res.json(await getMessages(req.params.id, req.query.limit));
+}));
+app.get("/api/conversations/:id/export", route(async (req, res) => {
+  const conversation = await findConversation(req.params.id);
+  if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+  res.json({ ...conversation, messages: await getMessages(req.params.id, 500) });
+}));
+app.delete("/api/conversations/:id", route(async (req, res) => {
+  const deleted = await deleteConversation(req.params.id);
+  if (!deleted) return res.status(404).json({ error: "Conversation not found" });
+  await logEvent("conversation_deleted", { conversationId: req.params.id });
+  res.json({ ok: true });
+}));
+app.post("/api/conversations/import", route(async (req, res) => {
+  const payloads = Array.isArray(req.body) ? req.body : [req.body];
+  if (!payloads.length || payloads.length > 100) return res.status(400).json({ error: "Import must contain between 1 and 100 conversations" });
+  const results = [];
+  for (const payload of payloads) {
+    const result = await importConversation(payload);
+    results.push(result);
+    await logEvent("conversation_imported", { conversationId: result.conversation.id, imported: result.imported, platform: result.conversation.platform });
+  }
+  res.status(201).json(Array.isArray(req.body) ? { conversations: results, imported: results.reduce((sum, r) => sum + r.imported, 0) } : results[0]);
+}));
+app.get("/api/ai/providers", (req, res) => res.json({ active: process.env.AI_PROVIDER || "gemini", providers: providerStatus() }));
+app.post("/api/chat", route(async (req, res) => {
+  const message = String(req.body.message || "").trim();
+  if (!message || message.length > 10000) return res.status(400).json({ error: "Message must be 1–10000 characters" });
+  let conversation = req.body.conversationId ? await findConversation(req.body.conversationId) : null;
+  if (req.body.conversationId && !conversation) return res.status(404).json({ error: "Conversation not found" });
+  if (!conversation) conversation = await createConversation({ kind: "assistant", platform: "nova", title: message.slice(0, 70) || "NOVA chat" });
+  await addMessage(conversation.id, { role: "user", sender: "you", content: message });
+  let reply = null;
+  // Small, explicit tool layer: these commands execute NOVA's own reversible controls or read-only queries.
+  if (/^(pause|stop) (all )?(publishing|posting)$/i.test(message)) {
+    await setState({ paused: true });
+    await logEvent("chat_tool_pause_publishing", { conversationId: conversation.id });
+    reply = "Publishing is paused. Scheduled jobs will remain queued.";
+  } else if (/^(resume|restart|unpause) (all )?(publishing|posting)$/i.test(message)) {
+    await setState({ paused: false });
+    await logEvent("chat_tool_resume_publishing", { conversationId: conversation.id });
+    reply = "Publishing has been resumed. Due jobs can now run.";
+  } else if (/^(show|list|what(?:'s| is) in) (my )?(queue|upcoming posts|scheduled posts)$/i.test(message)) {
+    const items = await queue.all();
+    const jobs = await (await import("./store.js")).query("select platform,status,scheduled_at,item_id from nova_publish_jobs where status in ('scheduled','processing','needs_review') order by scheduled_at asc limit 30");
+    reply = `Queue: ${items.length} items.\n` + (jobs.rows.length ? jobs.rows.map((j) => `${j.platform}: ${j.status} — ${new Date(j.scheduled_at).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} (item ${j.item_id})`).join("\n") : "No active scheduled publishing jobs.");
+  } else if (/^(show|list|what are) (my )?(platforms|connections|connected platforms)$/i.test(message)) {
+    reply = Object.entries(platforms).map(([name, adapter]) => `${name}: ${adapter.enabled() ? "connected" : "unavailable"}`).join("\n");
+  } else {
+    const createMatch = message.match(/^(?:please\s+)?(?:create|generate|prepare)\s+(?:a\s+)?(?:social\s+)?(?:post|content|idea)\s+(?:about|on|for)\s+(.+)$/i);
+    if (createMatch) {
+      const idea = await generateIdea(createMatch[1]);
+      const targets = Object.keys(platforms).filter((name) => platforms[name].enabled());
+      const item = await queue.add({ ...idea, platforms: targets });
+      await logEvent("chat_tool_idea_generated", { id: item.id, title: item.title, platforms: targets });
+      const autoApproved = (await getState()).autoApprove;
+      if (autoApproved) {
+        await queue.update(item.id, { approved: true });
+        await approveAndSchedule(item);
+      }
+      reply = `I created “${item.title}” and added it to your queue. ${targets.length ? `Available platforms: ${targets.join(", ")}.` : "No social publishing platforms are connected yet."} ${autoApproved ? "It was auto-approved and scheduled where possible." : "It is waiting for your approval."}`;
+    }
+  }
+  if (!reply) {
+    const history = (await getMessages(conversation.id, 30)).filter((m) => ["user", "assistant"].includes(m.role)).map((m) => ({ role: m.role, content: m.content }));
+    const state = await getState();
+    const queueItems = await queue.all();
+    const platformSummary = [...Object.entries(platforms).map(([name, adapter]) => `${name}:${adapter.enabled() ? "connected" : "unavailable"}`), `whatsapp-business:${whatsappEnabled() ? "connected" : "unavailable"}`].join(", ");
+    const contextualSystem = `You are NOVA, an AI assistant and communication manager. Be clear about what you can and cannot access. You may only claim to have performed an action when a connected tool confirms success. You cannot access private conversations in ChatGPT, Claude, Meta AI or social apps unless they are explicitly imported or connected through an authorized integration. Current NOVA state: publishing ${state.paused ? "PAUSED" : "ACTIVE"}; auto-approval ${state.autoApprove ? "ON" : "OFF"}; queue contains ${queueItems.length} items; platform availability: ${platformSummary}. You can execute these exact commands when the user asks: “pause publishing”, “resume publishing”, “show my queue”, “show my platforms”, or “create a post about [topic]”. For other write actions, explain that they are not yet available in chat.`;
+    reply = await chatWithHistory(history, { provider: req.body.provider, system: contextualSystem });
+  }
+  await addMessage(conversation.id, { role: "assistant", sender: "NOVA", content: reply });
+  await logEvent("assistant_replied", { conversationId: conversation.id, provider: req.body.provider || process.env.AI_PROVIDER || "gemini" });
+  res.json({ reply, conversationId: conversation.id });
+}));
+
+// WhatsApp Business Cloud API webhook: public callback is verified by Meta's verify token.
+app.get("/webhooks/whatsapp", (req, res) => {
+  const challenge = verifyWebhook(req.query["hub.mode"], req.query["hub.verify_token"], req.query["hub.challenge"]);
+  if (challenge) return res.status(200).send(challenge);
+  return res.sendStatus(403);
+});
+app.post("/webhooks/whatsapp", route(async (req, res) => {
+  const appSecret = process.env.META_APP_SECRET;
+  const signature = req.get("x-hub-signature-256") || "";
+  if (process.env.NODE_ENV === "production" && !appSecret) return res.status(503).json({ error: "META_APP_SECRET is required to verify production webhooks" });
+  if (appSecret) {
+    const expected = `sha256=${createHmac("sha256", appSecret).update(req.rawBody || Buffer.from(" ")).digest("hex")}`;
+    const a = Buffer.from(expected); const b = Buffer.from(signature);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return res.sendStatus(401);
+  }
+  await ingestWebhook(req.body);
+  res.sendStatus(200);
+}));
+app.post("/api/conversations/:id/send", route(async (req, res) => {
+  const conversation = await findConversation(req.params.id);
+  if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+  if (conversation.platform !== "whatsapp" || !conversation.external_id) return res.status(400).json({ error: "Sending is currently supported only for connected WhatsApp Business conversations" });
+  const text = String(req.body.message || "");
+  const result = await sendWhatsAppText(conversation.external_id, text);
+  const providerMessageId = result.messages?.[0]?.id || null;
+  await addMessage(conversation.id, { role: "assistant", sender: "NOVA", content: text, externalId: providerMessageId, source: "whatsapp" });
+  await logEvent("whatsapp_message_sent", { conversationId: conversation.id, providerMessageId });
+  res.json({ ok: true, providerMessageId });
+}));
 
 app.get("/api/log", route(async (req, res) => res.json(await readLog())));
-app.post("/api/chat", route(async (req, res) => res.json({ reply: await chat(req.body.message) })));
 
 const port = process.env.PORT || 3001;
-app.listen(port, () => { console.log(`Nova core running on port ${port}`); startScheduler(); });
+app.listen(port, async () => {
+  console.log(`NOVA core running on port ${port}`);
+  try { await ensureConversationSchema(); await ensureSchedulerSchema(); }
+  catch (error) { console.error("NOVA schema initialization failed:", error.message); }
+  startScheduler();
+});

@@ -1,9 +1,5 @@
-# Nova APK (later)
+# NOVA Android companion — planned component
 
-Planned: Kotlin Android app with
-- overlay window showing the visible mouse
-- Accessibility Service to tap/scroll/type in other apps
-- screen capture so Nova can "see" the screen
-- connection to `core/` for tasks, approvals and the activity log
+The Android APK is not implemented in this source package. This folder is a placeholder for a future companion app.
 
-Check Google Play's current Accessibility Service policy before planning a Play Store release. Sideloading is fine for testing.
+Future work may include authenticated communication with the NOVA backend, notification handling, user-approved contact access and supported Android accessibility features. Any screen-reading or app interaction must use Android's permission model, platform rules and explicit user consent. Do not treat this README as evidence that an APK or background automation is already available.

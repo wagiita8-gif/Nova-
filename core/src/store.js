@@ -6,14 +6,9 @@ let ready;
 function init() {
   if (!ready) {
     if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required");
-    pool = new pg.Pool({
-      connectionString: process.env.DATABASE_URL,
-      ssl: { rejectUnauthorized: false },
-      max: 5,
-    });
-    ready = pool.query(
-      "create table if not exists kv (name text primary key, data jsonb not null)"
-    );
+    pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === "disable" ? false : { rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false" }, max: 8 });
+    ready = pool.query("create table if not exists kv (name text primary key, data jsonb not null)")
+      .catch((error) => { ready = null; throw error; });
   }
   return ready;
 }
@@ -32,11 +27,9 @@ export async function withTransaction(fn) {
     await client.query("commit");
     return result;
   } catch (error) {
-    await client.query("rollback");
+    try { await client.query("rollback"); } catch {}
     throw error;
-  } finally {
-    client.release();
-  }
+  } finally { client.release(); }
 }
 
 export async function load(name, fallback) {

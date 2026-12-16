@@ -1,13 +1,8 @@
-// tiktok adapter. Free version = visible mouse + screen vision (runs in the APK).
-// Medium version = official API. Both must return { ok, note }.
 export default {
   name: "tiktok",
-  mode: "mouse",
+  mode: "not-implemented",
+  unavailableReason: "TikTok publishing and messaging are not integrated in this build; official API access and approved permissions must be evaluated.",
   enabled: () => false,
-  async post(item) {
-    return { ok: false, note: "tiktok posting not implemented yet" };
-  },
-  async replyToComments() {
-    return { ok: false, note: "not implemented yet" };
-  },
+  async post() { return { ok: false, note: this.unavailableReason }; },
+  async replyToComments() { return { ok: false, note: "TikTok messaging/comment management is not implemented" }; },
 };

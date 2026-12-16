@@ -1,13 +1,8 @@
-// instagram adapter. Free version = visible mouse + screen vision (runs in the APK).
-// Medium version = official API. Both must return { ok, note }.
 export default {
   name: "instagram",
-  mode: "mouse",
+  mode: "not-implemented",
+  unavailableReason: "Instagram publishing and messaging are not integrated in this build; eligible professional-account permissions are required.",
   enabled: () => false,
-  async post(item) {
-    return { ok: false, note: "instagram posting not implemented yet" };
-  },
-  async replyToComments() {
-    return { ok: false, note: "not implemented yet" };
-  },
+  async post() { return { ok: false, note: this.unavailableReason }; },
+  async replyToComments() { return { ok: false, note: "Instagram messaging/comment management is not implemented" }; },
 };

@@ -1,13 +1,8 @@
-// youtube adapter. Free version = visible mouse + screen vision (runs in the APK).
-// Medium version = official API. Both must return { ok, note }.
 export default {
   name: "youtube",
-  mode: "mouse",
+  mode: "not-implemented",
+  unavailableReason: "YouTube uploads are not integrated in this build; OAuth consent and YouTube Data API setup are required.",
   enabled: () => false,
-  async post(item) {
-    return { ok: false, note: "youtube posting not implemented yet" };
-  },
-  async replyToComments() {
-    return { ok: false, note: "not implemented yet" };
-  },
+  async post() { return { ok: false, note: this.unavailableReason }; },
+  async replyToComments() { return { ok: false, note: "YouTube comment management is not implemented" }; },
 };
