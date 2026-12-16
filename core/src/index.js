@@ -12,6 +12,7 @@ import { ensureConversationSchema, createConversation, addMessage, listConversat
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia } from "./media.js";
+import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
 
 if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || process.env.NOVA_API_KEY.length < 32)) {
   throw new Error("A NOVA_API_KEY of at least 32 characters is required in production.");
@@ -252,12 +253,36 @@ app.post("/api/conversations/:id/send", route(async (req, res) => {
   res.json({ ok: true, providerMessageId });
 }));
 
+// Facebook Page comment manager: historical backfill, live sync, threaded replies.
+app.get("/api/facebook/comments", route(async (req, res) => res.json(await listFacebookComments({ search: req.query.search, limit: req.query.limit }))));
+app.get("/api/facebook/comments/status", route(async (req, res) => res.json(await getFacebookCommentSyncStatus())));
+app.post("/api/facebook/comments/sync", route(async (req, res) => {
+  const mode = req.body.mode === "backfill" ? "backfill" : "recent";
+  const result = await syncFacebookComments({ mode, maxPosts: req.body.maxPosts || 10 });
+  await logEvent("facebook_comments_synced", result);
+  res.json(result);
+}));
+app.get("/api/facebook/comments/:id/thread", route(async (req, res) => {
+  const result = await getFacebookCommentThread(req.params.id);
+  if (!result) return res.status(404).json({ error: "Facebook comment not found. Sync comments first." });
+  res.json(result);
+}));
+app.post("/api/facebook/comments/:id/reply", route(async (req, res) => {
+  const result = await replyToFacebookComment(req.params.id, req.body.message);
+  await logEvent("facebook_comment_replied", { commentId: req.params.id, replyId: result.id });
+  res.json(result);
+}));
+
 app.get("/api/log", route(async (req, res) => res.json(await readLog())));
 
 const port = process.env.PORT || 3001;
 app.listen(port, async () => {
   console.log(`NOVA core running on port ${port}`);
-  try { await ensureConversationSchema(); await ensureSchedulerSchema(); }
+  try { await ensureConversationSchema(); await ensureSchedulerSchema(); await ensureFacebookCommentsSchema(); }
   catch (error) { console.error("NOVA schema initialization failed:", error.message); }
   startScheduler();
+  // Keep recent posts and previously imported comment threads fresh while the service is awake.
+  const syncComments = () => syncFacebookComments({ mode: "recent", maxPosts: 10 }).catch((error) => logEvent("facebook_comment_sync_failed", { error: error.message }));
+  setTimeout(syncComments, 15000);
+  setInterval(syncComments, 5 * 60 * 1000);
 });

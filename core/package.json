@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test",
-    "check": "node --check src/index.js && node --check src/scheduler.js && node --check src/conversations.js && node --check src/connectors/whatsapp.js && node --check src/brain.js && node --check src/media.js && node --check src/platforms/facebook.js"
+    "check": "node --check src/index.js && node --check src/scheduler.js && node --check src/conversations.js && node --check src/connectors/whatsapp.js && node --check src/brain.js && node --check src/media.js && node --check src/platforms/facebook.js && node --check src/facebook-comments.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

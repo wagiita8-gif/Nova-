@@ -42,3 +42,11 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
 .recommendation button { margin-top:6px; font-size:13px; }
 
 .spread { justify-content:space-between; align-items:center; }
+
+.comment-layout { align-items:start; }
+.comment-thread { max-height:520px; overflow:auto; padding:4px; }
+.comment-message { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin:8px 0; overflow-wrap:anywhere; }
+.comment-message.reply { margin-left:22px; background:#f0f5f2; }
+.comment-message p { margin:7px 0; white-space:pre-wrap; }
+.comment-message small { display:block; }
+@media(max-width:680px) { .comment-message.reply { margin-left:12px; } }
