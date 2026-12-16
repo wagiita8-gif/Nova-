@@ -1,7 +1,8 @@
 import { DateTime } from "luxon";
 import { query, withTransaction, load, save } from "./store.js";
 import { queue } from "./queue.js";
-import { generateIdea } from "./brain.js";
+import { generateIdea, generatePostImage } from "./brain.js";
+import { saveMedia } from "./media.js";
 import { getState } from "./state.js";
 import { logEvent } from "./log.js";
 import { platforms } from "./platforms/index.js";
@@ -102,7 +103,7 @@ async function prepareTomorrow() {
       );
       if (!claimed.rowCount) continue;
       try {
-        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${tomorrow.toISODate()} at ${time}. Avoid repeating generic content. Topic: current relevant engaging content.`);
+        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${tomorrow.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`);
         const item = await queue.add({
           ...idea,
           platforms: [platform],
@@ -112,6 +113,16 @@ async function prepareTomorrow() {
           scheduledFor: tomorrow.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
           scheduleSlot: slotKey,
         });
+        if (platform === "facebook" && process.env.GEMINI_IMAGE_ENABLED === "true") {
+          try {
+            const generated = await generatePostImage(idea.imagePrompt);
+            const asset = await saveMedia(item.id, { ...generated, altText: idea.title });
+            await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+            await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
+          } catch (imageError) {
+            await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+          }
+        }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
           [slotKey, state.autoApprove ? "scheduled" : "awaiting_approval", item.id]

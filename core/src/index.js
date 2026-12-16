@@ -11,6 +11,7 @@ import { getScheduleSettings, setScheduleSettings, approveAndSchedule, ensureSch
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
+import { saveMedia } from "./media.js";
 
 if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || process.env.NOVA_API_KEY.length < 32)) {
   throw new Error("A NOVA_API_KEY of at least 32 characters is required in production.");
@@ -22,7 +23,7 @@ app.use(cors({ origin(origin, callback) {
   if (!origin || process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || allowedOrigins.includes(origin)) return callback(null, true);
   return callback(new Error("Origin not allowed by CORS"));
 } }));
-app.use(express.json({ limit: "2mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
+app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
 function authorized(req) {
   if (process.env.NODE_ENV !== "production" && !process.env.NOVA_API_KEY) return true;
@@ -76,6 +77,19 @@ app.post("/api/ideas/generate", route(async (req, res) => {
   res.json(await queue.get(item.id));
 }));
 app.get("/api/queue", route(async (req, res) => res.json(await queue.all())));
+app.post("/api/queue/:id/media", route(async (req, res) => {
+  const item = await queue.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
+  const mimeType = String(req.body.mimeType || "");
+  const encoded = String(req.body.data || "");
+  if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return res.status(400).json({ error: "A base64-encoded image is required" });
+  const data = Buffer.from(encoded, "base64");
+  if (!data.length || data.length > 8 * 1024 * 1024) return res.status(400).json({ error: "Image must be between 1 byte and 8 MB" });
+  const asset = await saveMedia(item.id, { mimeType, data, altText: String(req.body.altText || item.title || "NOVA post image").slice(0, 300) });
+  const updated = await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+  await logEvent("queue_image_attached", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
+  res.json({ ok: true, item: updated, media: updated.media });
+}));
 app.post("/api/queue/:id/approve", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
