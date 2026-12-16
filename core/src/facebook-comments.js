@@ -1,5 +1,6 @@
 import { query } from "./store.js";
 import { getPageAccessToken } from "./platforms/facebook.js";
+import { chatWithHistory } from "./brain.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const PAGE_ID = process.env.FB_PAGE_ID;
@@ -188,6 +189,18 @@ export async function getFacebookCommentThread(commentId) {
   )
   select * from conversation order by created_time asc nulls last`, [parentId]);
   return { comment: root.rows[0], thread: thread.rows };
+}
+
+export async function draftFacebookCommentReply(commentId) {
+  const result = await getFacebookCommentThread(commentId);
+  if (!result) { const error = new Error("Comment was not found in NOVA's synced inbox."); error.statusCode = 404; throw error; }
+  const thread = result.thread.map((item) => `${item.from_name || "Facebook user"}: ${item.message}`).join("\n");
+  const response = await chatWithHistory([{ role: "user", content: `Draft one short, natural public Facebook Page reply to this conversation. Do not claim facts, prices, availability, promises, or actions that are not in the conversation. If the user asks for unknown details, politely say the team will check. If the conversation contains a complaint, personal information, harassment, or a sensitive issue, return exactly REVIEW_REQUIRED.\n\nConversation:\n${thread}\n\nReply:` }], {
+    system: "You write careful public replies for NOVA Media. Be friendly, concise and factual. Never expose private information, argue, or invent details. Return only the reply text."
+  });
+  const draft = String(response || "").trim();
+  if (!draft || draft === "REVIEW_REQUIRED") return { draft: "", needsReview: true };
+  return { draft: draft.slice(0, 2000), needsReview: false };
 }
 
 export async function replyToFacebookComment(commentId, message) {
