@@ -37,7 +37,7 @@ async function resolvePageAccessToken() {
   if (!pageResponse.ok || String(page.id) !== String(pageId) || !page.access_token) {
     return {
       ok: false,
-      note: page?.error?.message || "The configured token is not a Page token and could not be exchanged. Set FB_PAGE_TOKEN to the NOVA Media Page access token, issued for this exact FB_PAGE_ID, with pages_manage_posts and pages_read_engagement."
+      note: page?.error?.message || "The configured token is not a Page token and could not be exchanged. Set FB_PAGE_TOKEN to the NOVA Media Page access token, issued for this exact FB_PAGE_ID, with pages_manage_posts, pages_read_engagement, pages_read_user_content and pages_manage_engagement."
     };
   }
   return { ok: true, token: page.access_token };
