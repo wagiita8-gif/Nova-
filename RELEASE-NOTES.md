@@ -1,3 +1,13 @@
+# NOVA v0.4
+
+See AUDIT.md (findings, platform research, roadmap) and DEPLOY-RENDER.md (steps and environment changes).
+
+Highlights: retry limit and reject-cancels-job fixes; idea generator can no longer publish raw model text; fail-closed API auth with throttling; uncertain Facebook outcomes go to review instead of retrying; hardened Comment Manager; **Comment autopilot** (off by default, draft-first, risk rules, caps, pause-aware); daily AI-image cap and Copy image prompt button; atomic activity log; import fixes; unit tests and CI.
+
+Required change: set NOVA_API_KEY (32+ characters) on the backend.
+
+---
+
 # NOVA local build — release notes
 
 This ZIP was assembled locally from the newer one-day-scheduler source archive and additional offline code changes. No GitHub repository was modified.

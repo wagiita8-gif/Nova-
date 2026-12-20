@@ -1,5 +1,6 @@
 // Facebook Page publishing adapter. Ordinary personal-profile publishing is not supported here.
 import { getMedia } from "../media.js";
+import { classifyFacebookError } from "./facebook-errors.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const pageDestinationEnabled = () => process.env.FB_DESTINATION === "page";
@@ -57,7 +58,9 @@ export default {
   async post(item) {
     if (!this.enabled()) return { ok: false, note: this.unavailableReason };
 
-    const resolved = await resolvePageAccessToken();
+    let resolved;
+    try { resolved = await resolvePageAccessToken(); }
+    catch (error) { return { ok: false, note: `Could not reach Facebook to validate the token: ${error.message}` }; } // nothing was posted yet, so this is safe to retry
     if (!resolved.ok) return { ok: false, note: resolved.note };
 
     const message = [item.caption, (item.hashtags || []).map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")].filter(Boolean).join("\n\n");
@@ -82,8 +85,20 @@ export default {
     }
 
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) return { ok: false, note: data?.error?.message || "Facebook request failed" };
+    if (!res.ok) return classifyFacebookError(res.status, data);
     return { ok: true, note: media ? "image post published to configured Facebook Page" : "text post published to configured Facebook Page", id: data.id, media: !!media };
+  },
+  /** Token / Page sanity check for the dashboard. Reads only; posts nothing. */
+  async check() {
+    if (!this.enabled()) return { ok: false, note: this.unavailableReason };
+    try {
+      const resolved = await resolvePageAccessToken();
+      if (!resolved.ok) return { ok: false, note: resolved.note };
+      const res = await fetch(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(process.env.FB_PAGE_ID)}?fields=id,name`, { headers: { Authorization: `Bearer ${resolved.token}` }, signal: AbortSignal.timeout(20000) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, note: data?.error?.message || "Facebook rejected the Page check" };
+      return { ok: true, page: { id: data.id, name: data.name } };
+    } catch (error) { return { ok: false, note: error.message }; }
   },
   async replyToComments(commentId, message) {
     const token = await getPageAccessToken();

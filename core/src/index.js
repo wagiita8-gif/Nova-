@@ -7,11 +7,14 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, ensureSchedulerSchema, startScheduler } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, ensureSchedulerSchema, startScheduler } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia } from "./media.js";
+import { createAuthGate, createRateLimiter } from "./auth.js";
+import { buildIdeaContext } from "./content-context.js";
+import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
 import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, draftFacebookCommentReply, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
 
 if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || process.env.NOVA_API_KEY.length < 32)) {
@@ -19,32 +22,22 @@ if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || proce
 }
 
 const app = express();
+app.set("trust proxy", 1); // behind Render's proxy, so req.ip is the real client
 const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "").split(",").map((x) => x.trim()).filter(Boolean);
 app.use(cors({ origin(origin, callback) {
   if (!origin || process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || allowedOrigins.includes(origin)) return callback(null, true);
-  return callback(new Error("Origin not allowed by CORS"));
+  return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
 } }));
+app.use(createAuthGate()); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
-
-function authorized(req) {
-  if (process.env.NODE_ENV !== "production" && !process.env.NOVA_API_KEY) return true;
-  const expected = process.env.NOVA_API_KEY || "";
-  const supplied = (req.get("authorization") || "").replace(/^Bearer\s+/i, "");
-  if (!expected || !supplied) return false;
-  const a = Buffer.from(expected); const b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-app.use((req, res, next) => {
-  if (req.path.startsWith("/webhooks/whatsapp")) return next();
-  if (req.path === "/" || req.path === "/health") return next();
-  if (!authorized(req)) return res.status(401).json({ error: "Unauthorized. Provide your NOVA API key as a Bearer token." });
-  next();
-});
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   const status = e.statusCode || 500;
   res.status(status).json({ error: e.message || "Internal server error" });
 });
+
+const aiLimit = createRateLimiter({ windowMs: 60_000, max: 30 }); // routes that spend AI quota or money
+const syncLimit = createRateLimiter({ windowMs: 60_000, max: 10 }); // routes that spend Facebook API quota
 
 async function publish(item) { return approveAndSchedule(item); }
 
@@ -59,6 +52,7 @@ app.get("/api/platforms", route(async (req, res) => {
   details.whatsapp = { enabled: whatsappEnabled(), mode: "official-business-api", note: whatsappEnabled() ? "WhatsApp Business Cloud API configured" : "Requires WhatsApp Business Cloud API credentials" };
   res.json(details);
 }));
+app.post("/api/platforms/facebook/check", route(async (req, res) => res.json(await platforms.facebook.check())));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
 app.post("/api/resume", route(async (req, res) => { await logEvent("resumed"); res.json(await setState({ paused: false })); }));
 app.post("/api/auto-approve", route(async (req, res) => {
@@ -66,8 +60,8 @@ app.post("/api/auto-approve", route(async (req, res) => {
   res.json(await setState({ autoApprove: !!req.body.value }));
 }));
 
-app.post("/api/ideas/generate", route(async (req, res) => {
-  const idea = await generateIdea(req.body.topic);
+app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
+  const idea = await generateIdea(req.body.topic, await buildIdeaContext());
   const selected = Array.isArray(req.body.platforms) ? req.body.platforms.filter((p) => platforms[p]?.enabled()) : Object.keys(platforms).filter((p) => platforms[p].enabled());
   const item = await queue.add({ ...idea, platforms: selected });
   await logEvent("idea_generated", { id: item.id, title: item.title });
@@ -99,19 +93,14 @@ app.post("/api/queue/:id/approve", route(async (req, res) => {
   res.json(await queue.get(item.id));
 }));
 app.post("/api/queue/:id/reject", route(async (req, res) => {
-  const item = await queue.update(req.params.id, { status: "rejected", approved: false });
+  const item = await rejectItem(req.params.id); // also cancels any scheduled publishing
   if (!item) return res.status(404).json({ error: "Queue item not found" });
-  if (item.scheduleSlot) {
-    const { query } = await import("./store.js");
-    await query("update nova_schedule_slots set status='rejected',updated_at=now() where slot_key=$1", [item.scheduleSlot]);
-  }
-  await logEvent("rejected", { id: req.params.id });
   res.json(item);
 }));
 
 app.get("/api/schedule", route(async (req, res) => res.json(await getScheduleSettings())));
 app.put("/api/schedule", route(async (req, res) => res.json(await setScheduleSettings(req.body))));
-app.post("/api/schedule/recommend", route(async (req, res) => {
+app.post("/api/schedule/recommend", aiLimit, route(async (req, res) => {
   const settings = await getScheduleSettings();
   const recommendations = await recommendPostingTimes(Object.keys(platforms), settings.timezone);
   await logEvent("schedule_recommendations_generated", { recommendations });
@@ -160,7 +149,7 @@ app.delete("/api/conversations/:id", route(async (req, res) => {
   await logEvent("conversation_deleted", { conversationId: req.params.id });
   res.json({ ok: true });
 }));
-app.post("/api/conversations/import", route(async (req, res) => {
+app.post("/api/conversations/import", aiLimit, route(async (req, res) => {
   const payloads = Array.isArray(req.body) ? req.body : [req.body];
   if (!payloads.length || payloads.length > 100) return res.status(400).json({ error: "Import must contain between 1 and 100 conversations" });
   const results = [];
@@ -172,11 +161,12 @@ app.post("/api/conversations/import", route(async (req, res) => {
   res.status(201).json(Array.isArray(req.body) ? { conversations: results, imported: results.reduce((sum, r) => sum + r.imported, 0) } : results[0]);
 }));
 app.get("/api/ai/providers", (req, res) => res.json({ active: process.env.AI_PROVIDER || "gemini", providers: providerStatus() }));
-app.post("/api/chat", route(async (req, res) => {
+app.post("/api/chat", aiLimit, route(async (req, res) => {
   const message = String(req.body.message || "").trim();
   if (!message || message.length > 10000) return res.status(400).json({ error: "Message must be 1–10000 characters" });
   let conversation = req.body.conversationId ? await findConversation(req.body.conversationId) : null;
   if (req.body.conversationId && !conversation) return res.status(404).json({ error: "Conversation not found" });
+  if (conversation && conversation.kind !== "assistant") return res.status(400).json({ error: "Chat can only continue NOVA assistant conversations. Start a new chat instead." });
   if (!conversation) conversation = await createConversation({ kind: "assistant", platform: "nova", title: message.slice(0, 70) || "NOVA chat" });
   await addMessage(conversation.id, { role: "user", sender: "you", content: message });
   let reply = null;
@@ -198,7 +188,7 @@ app.post("/api/chat", route(async (req, res) => {
   } else {
     const createMatch = message.match(/^(?:please\s+)?(?:create|generate|prepare)\s+(?:a\s+)?(?:social\s+)?(?:post|content|idea)\s+(?:about|on|for)\s+(.+)$/i);
     if (createMatch) {
-      const idea = await generateIdea(createMatch[1]);
+      const idea = await generateIdea(createMatch[1], await buildIdeaContext());
       const targets = Object.keys(platforms).filter((name) => platforms[name].enabled());
       const item = await queue.add({ ...idea, platforms: targets });
       await logEvent("chat_tool_idea_generated", { id: item.id, title: item.title, platforms: targets });
@@ -253,10 +243,18 @@ app.post("/api/conversations/:id/send", route(async (req, res) => {
   res.json({ ok: true, providerMessageId });
 }));
 
+// Comment autopilot: off by default. Draft mode prepares replies for approval; auto mode only sends low-risk replies that pass every check.
+app.get("/api/facebook/comments/autopilot", route(async (req, res) => res.json(await getAutopilotOverview())));
+app.put("/api/facebook/comments/autopilot", route(async (req, res) => res.json(await setAutopilotSettings(req.body || {}))));
+app.post("/api/facebook/comments/autopilot/run", syncLimit, aiLimit, route(async (req, res) => res.json(await runCommentAutopilot())));
+app.get("/api/facebook/comments/automation", route(async (req, res) => res.json(await listAutomation())));
+app.post("/api/facebook/comments/automation/:id/approve", route(async (req, res) => res.json(await approveAutomation(req.params.id, req.body?.message))));
+app.post("/api/facebook/comments/automation/:id/dismiss", route(async (req, res) => res.json(await dismissAutomation(req.params.id))));
+
 // Facebook Page comment manager: historical backfill, live sync, threaded replies.
 app.get("/api/facebook/comments", route(async (req, res) => res.json(await listFacebookComments({ search: req.query.search, limit: req.query.limit }))));
 app.get("/api/facebook/comments/status", route(async (req, res) => res.json(await getFacebookCommentSyncStatus())));
-app.post("/api/facebook/comments/sync", route(async (req, res) => {
+app.post("/api/facebook/comments/sync", syncLimit, route(async (req, res) => {
   const mode = req.body.mode === "backfill" ? "backfill" : "recent";
   const result = await syncFacebookComments({ mode, maxPosts: req.body.maxPosts || 10 });
   await logEvent("facebook_comments_synced", result);
@@ -278,6 +276,12 @@ app.post("/api/facebook/comments/:id/reply", route(async (req, res) => {
 
 app.get("/api/log", route(async (req, res) => res.json(await readLog())));
 
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (res.headersSent) return;
+  res.status(err.statusCode || err.status || 500).json({ error: err.message || "Internal server error" });
+});
+
 const port = process.env.PORT || 3001;
 app.listen(port, async () => {
   console.log(`NOVA core running on port ${port}`);
@@ -285,7 +289,7 @@ app.listen(port, async () => {
   catch (error) { console.error("NOVA schema initialization failed:", error.message); }
   startScheduler();
   // Keep recent posts and previously imported comment threads fresh while the service is awake.
-  const syncComments = () => syncFacebookComments({ mode: "recent", maxPosts: 10 }).catch((error) => logEvent("facebook_comment_sync_failed", { error: error.message }));
+  const syncComments = () => syncFacebookComments({ mode: "recent", maxPosts: 10 }).then(() => runCommentAutopilot()).catch((error) => logEvent("facebook_comment_sync_failed", { error: error.message }));
   setTimeout(syncComments, 15000);
   setInterval(syncComments, 5 * 60 * 1000);
 });

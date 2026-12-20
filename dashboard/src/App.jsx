@@ -45,6 +45,8 @@ export default function App() {
   const [fbThread, setFbThread] = useState(null);
   const [fbReply, setFbReply] = useState("");
   const [fbBusy, setFbBusy] = useState(false);
+  const [autopilot, setAutopilot] = useState(null);
+  const [automation, setAutomation] = useState([]);
 
   const refresh = async () => {
     try {
@@ -79,11 +81,13 @@ export default function App() {
 
   const loadFacebookComments = async () => {
     try {
-      const [rows, syncStatus] = await Promise.all([
+      const [rows, syncStatus, autopilotOverview, automationRows] = await Promise.all([
         call(`/api/facebook/comments?search=${encodeURIComponent(fbCommentSearch)}&limit=500`),
-        call("/api/facebook/comments/status")
+        call("/api/facebook/comments/status"),
+        call("/api/facebook/comments/autopilot"),
+        call("/api/facebook/comments/automation")
       ]);
-      setFbComments(rows); setFbCommentStatus(syncStatus);
+      setFbComments(rows); setFbCommentStatus(syncStatus); setAutopilot(autopilotOverview); setAutomation(automationRows);
       if (fbSelectedComment && !rows.some((row) => row.comment_id === fbSelectedComment)) setFbSelectedComment("");
     } catch (e) { setNotice(e.message); }
   };
@@ -113,6 +117,36 @@ export default function App() {
       else { setFbReply(result.draft); setNotice("NOVA prepared a draft. Review it before sending."); }
     } catch (e) { setNotice(e.message); }
     finally { setFbBusy(false); }
+  };
+
+  const saveAutopilot = async (patch) => {
+    setFbBusy(true);
+    try { await call("/api/facebook/comments/autopilot", "PUT", patch); setNotice("Autopilot settings saved."); await loadFacebookComments(); }
+    catch (e) { setNotice(e.message); }
+    finally { setFbBusy(false); }
+  };
+
+  const runAutopilotNow = async () => {
+    setFbBusy(true);
+    try {
+      const r = await call("/api/facebook/comments/autopilot/run", "POST", {});
+      setNotice(r.skipped ? `Autopilot did not run: ${r.skipped}.` : `Autopilot checked ${r.considered} comments: ${r.autoSent} sent, ${r.drafted} drafted, ${r.escalated} need you.`);
+      await loadFacebookComments();
+    } catch (e) { setNotice(e.message); }
+    finally { setFbBusy(false); }
+  };
+
+  const approveAutomation = async (item) => {
+    if (!window.confirm("Post this reply publicly on Facebook?")) return;
+    setFbBusy(true);
+    try { await call(`/api/facebook/comments/automation/${encodeURIComponent(item.comment_id)}/approve`, "POST", {}); setNotice("Facebook confirmed the reply."); await loadFacebookComments(); }
+    catch (e) { setNotice(e.message); await loadFacebookComments(); }
+    finally { setFbBusy(false); }
+  };
+
+  const dismissAutomation = async (item) => {
+    try { await call(`/api/facebook/comments/automation/${encodeURIComponent(item.comment_id)}/dismiss`, "POST", {}); await loadFacebookComments(); }
+    catch (e) { setNotice(e.message); }
   };
 
   const sendFacebookReply = async () => {
@@ -256,6 +290,7 @@ export default function App() {
         {queue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
           {i.media && <small className="line">Image attached · {i.media.mimeType || "image"}</small>}
+          {i.imagePrompt && <button className="line" onClick={() => navigator.clipboard?.writeText(i.imagePrompt).then(() => setNotice("Image prompt copied. Paste it into ChatGPT or any image tool, then attach the result below."), () => setNotice("Could not copy automatically. Select the prompt text instead."))}>Copy image prompt</button>}
           <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
             <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />
           </label>
@@ -306,6 +341,24 @@ export default function App() {
           <small>{fbCommentStatus?.lastSync?.at ? `Last sync: ${new Date(fbCommentStatus.lastSync.at).toLocaleString()}` : "No sync completed yet."}</small>
           <div className="row"><button className="go" disabled={fbBusy || fbCommentStatus?.backfill?.complete} onClick={() => syncFacebookComments("backfill")}>{fbBusy ? "Importing…" : fbCommentStatus?.backfill?.complete ? "Historical import complete" : "Import / continue all historical comments"}</button><button disabled={fbBusy} onClick={loadFacebookComments}>Refresh inbox</button></div>
           {fbCommentStatus?.backfill?.complete && <small className="line">Historical post scan completed. Ongoing sync checks recent posts and previously imported threads.</small>}
+        </div>
+        <div className="card">
+          <b>Comment autopilot</b>
+          <p>{autopilot ? `Mode: ${autopilot.settings.mode}` : "Loading…"}{autopilot?.paused ? " · PAUSED: the emergency pause is on" : ""}</p>
+          <small className="line">Off: NOVA never replies by itself. Draft: NOVA prepares replies for your approval. Auto: NOVA sends only low-risk replies that pass every safety check and escalates everything else to you. Pausing publishing also stops the autopilot.</small>
+          <div className="row">
+            {["off", "draft", "auto"].map((m) => <button key={m} className={autopilot?.settings.mode === m ? "on" : ""} disabled={fbBusy} onClick={() => { if (m === "auto" && !window.confirm("Auto mode lets NOVA post public replies without asking first. Draft mode is safer to start with. Enable Auto?")) return; saveAutopilot({ mode: m }); }}>{m}</button>)}
+            <button disabled={fbBusy || !autopilot || autopilot.settings.mode === "off"} onClick={runAutopilotNow}>Run now</button>
+          </div>
+          {autopilot && <small className="line">Last 7 days: {Object.entries(autopilot.counts).map(([k, v]) => `${k} ${v}`).join(" · ") || "no activity"} · limits: {autopilot.settings.maxPerRun} per run, {autopilot.settings.maxPerDay} per day, only comments from the last {autopilot.settings.maxAgeHours} hours. {autopilot.note}</small>}
+          {automation.length > 0 && <><h3>Needs your attention</h3>{automation.map((item) => <div className="card" key={item.comment_id}>
+            <b>{item.from_name || "Facebook user"}</b> · {item.status}
+            <p>{item.message}</p>
+            {item.reason && <small className="line">{item.reason}</small>}
+            {item.draft && <p><i>Draft:</i> {item.draft}</p>}
+            {item.status === "needs_review" && <small className="line">The outcome of this reply is uncertain. Check the Facebook Page before doing anything else.</small>}
+            <div className="row">{item.draft && ["drafted", "needs_human", "failed"].includes(item.status) && <button className="go" disabled={fbBusy} onClick={() => approveAutomation(item)}>Send this reply</button>}<button disabled={fbBusy} onClick={() => openFacebookThread(item.comment_id)}>Open thread</button><button disabled={fbBusy} onClick={() => dismissAutomation(item)}>Dismiss</button></div>
+          </div>)}</>}
         </div>
         <div className="row"><input value={fbCommentSearch} onChange={(e) => setFbCommentSearch(e.target.value)} placeholder="Search comments or commenters…" /><button onClick={loadFacebookComments}>Search</button></div>
         <div className="two-col comment-layout">

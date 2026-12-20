@@ -54,3 +54,28 @@ export async function getMedia(itemId) {
   const row = result.rows[0];
   return row ? { mimeType: row.mime_type, data: row.data, altText: row.alt_text } : null;
 }
+
+/**
+ * Atomically claim one AI-image slot for a day. Returns false once `limit` slots are used.
+ * A slot stays used even if generation then fails, so a failing API can never loop and run up costs.
+ */
+export async function reserveDailyImage(limit, dayKey) {
+  if (!Number.isInteger(limit) || limit < 1) return false;
+  await query("create table if not exists nova_usage_counters (key text primary key, count integer not null default 0, updated_at timestamptz not null default now())");
+  const r = await query(
+    `insert into nova_usage_counters(key, count) values($1, 1)
+     on conflict(key) do update set count = nova_usage_counters.count + 1, updated_at = now()
+     where nova_usage_counters.count < $2
+     returning count`,
+    [`image:${dayKey}`, limit]
+  );
+  return r.rowCount > 0;
+}
+
+/** Images belong to queue items; the queue keeps only the newest 500, so remove images of items that no longer exist. */
+export async function purgeOrphanMedia(validItemIds) {
+  if (!Array.isArray(validItemIds) || !validItemIds.length) return 0;
+  await ensureMediaSchema();
+  const r = await query("delete from nova_media_assets where not (item_id = any($1::text[])) and created_at < now() - interval '1 day'", [validItemIds]);
+  return r.rowCount;
+}

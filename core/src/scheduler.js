@@ -2,7 +2,9 @@ import { DateTime } from "luxon";
 import { query, withTransaction, load, save } from "./store.js";
 import { queue } from "./queue.js";
 import { generateIdea, generatePostImage } from "./brain.js";
-import { saveMedia } from "./media.js";
+import { saveMedia, reserveDailyImage, purgeOrphanMedia } from "./media.js";
+import { pickSlot, computeItemStatus, retryDecision } from "./schedule-logic.js";
+import { buildIdeaContext } from "./content-context.js";
 import { getState } from "./state.js";
 import { logEvent } from "./log.js";
 import { platforms } from "./platforms/index.js";
@@ -15,6 +17,7 @@ const DEFAULTS = {
 };
 
 let ticking = false;
+let lastMediaPurge = 0;
 let timer;
 
 export async function getScheduleSettings() {
@@ -96,14 +99,15 @@ async function prepareTomorrow() {
         `insert into nova_schedule_slots(slot_key, platform, local_date, local_time, status)
          values($1,$2,$3,$4,'generating')
          on conflict(slot_key) do update set status='generating',updated_at=now()
-         where (nova_schedule_slots.status='failed' and nova_schedule_slots.item_id is null and nova_schedule_slots.updated_at < now()-interval '15 minutes')
-            or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes')
+         where ((nova_schedule_slots.status='failed' and nova_schedule_slots.item_id is null and nova_schedule_slots.updated_at < now()-interval '15 minutes')
+            or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes'))
+           and nova_schedule_slots.attempts < 5
          returning slot_key`,
         [slotKey, platform, tomorrow.toISODate(), time]
       );
       if (!claimed.rowCount) continue;
       try {
-        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${tomorrow.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`);
+        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${tomorrow.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, await buildIdeaContext());
         const item = await queue.add({
           ...idea,
           platforms: [platform],
@@ -115,6 +119,9 @@ async function prepareTomorrow() {
         });
         if (platform === "facebook" && process.env.GEMINI_IMAGE_ENABLED === "true") {
           try {
+            const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
+            const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
+            if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
             const generated = await generatePostImage(idea.imagePrompt);
             const asset = await saveMedia(item.id, { ...generated, altText: idea.title });
             await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
@@ -148,8 +155,10 @@ export async function scheduleItem(item, platform, scheduledAt) {
     `insert into nova_publish_jobs(item_id,platform,scheduled_at,status)
      values($1,$2,$3,'scheduled')
      on conflict(item_id,platform) do update
-       set scheduled_at=excluded.scheduled_at,
+       set scheduled_at=case when nova_publish_jobs.status in ('scheduled','failed','cancelled') then excluded.scheduled_at else nova_publish_jobs.scheduled_at end,
            status=case when nova_publish_jobs.status in ('failed','cancelled') then 'scheduled' else nova_publish_jobs.status end,
+           attempts=case when nova_publish_jobs.status in ('failed','cancelled') then 0 else nova_publish_jobs.attempts end,
+           result=case when nova_publish_jobs.status in ('failed','cancelled') then null else nova_publish_jobs.result end,
            updated_at=now()
      returning *`,
     [item.id, platform, scheduledAt]
@@ -158,42 +167,49 @@ export async function scheduleItem(item, platform, scheduledAt) {
   return result.rows[0];
 }
 
-export async function approveAndSchedule(item) {
+/** Recomputes an item's overall status from its jobs. Never regresses an already-posted item. */
+export async function refreshItemStatus(itemId) {
+  const item = await queue.get(itemId);
+  if (!item) return null;
+  if (item.status === "rejected") return "rejected";
+  await ensureSchema();
+  const jobs = (await query("select platform,status from nova_publish_jobs where item_id=$1", [itemId])).rows;
+  const status = computeItemStatus({ platforms: item.platforms || [], results: item.results || {}, jobs });
+  await queue.update(itemId, { status });
+  return status;
+}
+
+export async function approveAndSchedule(itemInput) {
+  const item = (await queue.get(itemInput.id)) || itemInput;
+  if (item.status === "posted") return []; // already published: never reschedule it or change its status
   const settings = await getScheduleSettings();
   const jobs = [];
   for (const platform of item.platforms || []) {
     const config = settings.platforms[platform];
-    if (!config?.enabled || !config.times?.length) {
-      jobs.push({ platform, scheduled: false, note: "No active schedule configured" });
-      continue;
-    }
-    if (!platforms[platform]?.enabled()) {
-      jobs.push({ platform, scheduled: false, note: "Platform is not connected" });
-      continue;
-    }
-    const now = DateTime.now().setZone(settings.timezone);
-    let target = null;
-    for (let offset = 0; offset < 15 && !target; offset++) {
-      const day = now.plus({ days: offset });
-      if (!config.days.includes(day.weekday)) continue;
-      for (const time of config.times) {
-        const candidate = day.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 });
-        if (candidate > now) { target = candidate; break; }
-      }
-    }
-    if (target) jobs.push(await scheduleItem(item, platform, target.toUTC().toISO()));
+    if (!config?.enabled || !config.times?.length) { jobs.push({ platform, scheduled: false, note: "No active schedule configured" }); continue; }
+    if (!platforms[platform]?.enabled()) { jobs.push({ platform, scheduled: false, note: "Platform is not connected" }); continue; }
+    await ensureSchema();
+    // Use the item's planned slot if it is still free; otherwise the next slot nobody else has taken (no pile-ups at one minute).
+    const taken = (await query("select scheduled_at from nova_publish_jobs where platform=$1 and status in ('scheduled','processing') and scheduled_at > now() and item_id<>$2", [platform, item.id])).rows.map((r) => r.scheduled_at);
+    const iso = pickSlot({ timezone: settings.timezone, config, taken, preferredIso: item.scheduledFor });
+    if (iso) jobs.push(await scheduleItem(item, platform, iso));
     else jobs.push({ platform, scheduled: false, note: "No available slot in the next 15 days" });
   }
-  const hasScheduled = jobs.some((job) => job && (job.status === "scheduled" || (!job.status && job.scheduled_at)));
-  await queue.update(item.id, {
-    status: hasScheduled ? "scheduled" : "approved_waiting_schedule",
-    approved: true,
-    scheduling: jobs,
-  });
-  if (item.scheduleSlot) {
-    await query("update nova_schedule_slots set status=$2,updated_at=now() where slot_key=$1", [item.scheduleSlot, hasScheduled ? "scheduled" : "approved_waiting_schedule"]);
-  }
+  await queue.update(item.id, { approved: true, scheduling: jobs });
+  const status = await refreshItemStatus(item.id);
+  if (item.scheduleSlot) await query("update nova_schedule_slots set status=$2,updated_at=now() where slot_key=$1", [item.scheduleSlot, status]);
   return jobs;
+}
+
+/** Rejecting also cancels any publishing already scheduled (previously a rejected post could still go out). */
+export async function rejectItem(id) {
+  await ensureSchema();
+  const item = await queue.update(id, { status: "rejected", approved: false });
+  if (!item) return null;
+  await query("update nova_publish_jobs set status='cancelled',updated_at=now() where item_id=$1 and status in ('scheduled','needs_review')", [id]);
+  if (item.scheduleSlot) await query("update nova_schedule_slots set status='rejected',updated_at=now() where slot_key=$1", [item.scheduleSlot]);
+  await logEvent("rejected", { id });
+  return item;
 }
 
 async function publishDue() {
@@ -208,43 +224,52 @@ async function publishDue() {
   }
   const due = await withTransaction(async (client) => {
     const selected = await client.query(
-      `select id,item_id,platform,scheduled_at from nova_publish_jobs
+      `select id,item_id,platform,scheduled_at,attempts from nova_publish_jobs
        where status='scheduled' and scheduled_at <= now()
        order by scheduled_at for update skip locked limit 10`
     );
     for (const job of selected.rows) {
       await client.query("update nova_publish_jobs set status='processing',attempts=attempts+1,updated_at=now() where id=$1", [job.id]);
     }
-    return selected.rows;
+    return selected.rows.map((job) => ({ ...job, attempts: job.attempts + 1 })); // attempts made, including this one
   });
   for (const job of due) {
     // Re-check the kill switch immediately before each external side effect.
     if ((await getState()).paused) {
-      await query("update nova_publish_jobs set status='scheduled',updated_at=now() where id=$1 and status='processing'", [job.id]);
+      await query("update nova_publish_jobs set status='scheduled',attempts=greatest(attempts-1,0),updated_at=now() where id=$1 and status='processing'", [job.id]);
       continue;
     }
     const item = await queue.get(job.item_id);
     const adapter = platforms[job.platform];
     let result;
+    let cancelled = false;
     try {
-      if (!item) result = { ok: false, note: "Queue item no longer exists" };
+      if (!item) result = { ok: false, note: "Queue item no longer exists", permanent: true };
+      else if (item.status === "rejected" || item.approved !== true) { cancelled = true; result = { ok: false, note: "Item was rejected or is not approved; publishing cancelled" }; }
       else if (!adapter || !adapter.enabled()) result = { ok: false, note: `${job.platform} adapter is not configured or available` };
       else result = await adapter.post(item);
     } catch (error) {
       result = { ok: false, note: error.message, retryable: false, uncertain: true };
     }
-    const status = result.ok ? "posted" : result.uncertain ? "needs_review" : (job.attempts + 1 >= 3 ? "failed" : "scheduled");
+    let status;
+    if (cancelled) status = "cancelled";
+    else if (result.ok) status = "posted";
+    else if (result.uncertain) status = "needs_review";
+    else if (result.permanent) status = "failed";
+    else status = retryDecision({ attemptsMade: job.attempts }).status;
     await query(
       "update nova_publish_jobs set status=$2,result=$3,scheduled_at=case when $2='scheduled' then now()+interval '15 minutes' else scheduled_at end,updated_at=now() where id=$1",
       [job.id, status, JSON.stringify(result)]
     );
-    if (item) {
-      const results = { ...(item.results || {}), [job.platform]: result };
-      const allDone = (item.platforms || []).every((p) => results[p]?.ok || (p === job.platform && status === "failed"));
-      const itemStatus = status === "needs_review" ? "needs_review" : allDone ? ((item.platforms || []).every((p) => results[p]?.ok) ? "posted" : "failed") : "scheduled";
-      await queue.update(item.id, { results, status: itemStatus });
+    if (item && !cancelled) {
+      const fresh = (await queue.get(item.id)) || item;
+      await queue.update(item.id, {
+        results: { ...(fresh.results || {}), [job.platform]: result },
+        ...(status === "needs_review" ? { reviewNote: `Verify ${job.platform} before retrying; publish outcome is uncertain.` } : {}),
+      });
+      await refreshItemStatus(item.id);
     }
-    await logEvent("scheduled_post_attempt", { itemId: job.item_id, platform: job.platform, result, attempt: job.attempts + 1 });
+    await logEvent("scheduled_post_attempt", { itemId: job.item_id, platform: job.platform, result, status, attempt: job.attempts });
   }
 }
 
@@ -255,6 +280,11 @@ export async function schedulerTick() {
     await ensureSchema();
     await prepareTomorrow();
     await publishDue();
+    if (Date.now() - lastMediaPurge > 3_600_000) {
+      lastMediaPurge = Date.now();
+      const purged = await purgeOrphanMedia((await queue.all()).map((i) => i.id));
+      if (purged) await logEvent("orphan_media_purged", { count: purged });
+    }
   } catch (error) {
     console.error("NOVA scheduler error:", error);
     await logEvent("scheduler_error", { error: error.message });

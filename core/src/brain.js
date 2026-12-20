@@ -1,3 +1,5 @@
+import { extractJson, validateIdea, findSimilar } from "./ideas-quality.js";
+
 // Provider adapter layer. Conversation history is stored by NOVA, not delegated to a provider's consumer app.
 function getProvider() { return (process.env.AI_PROVIDER || "gemini").toLowerCase(); }
 
@@ -9,9 +11,9 @@ async function callGemini(messages, system) {
     role: m.role === "assistant" ? "model" : "user",
     parts: [{ text: String(m.content || "") }]
   }));
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const res = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json" },
+    method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, signal: AbortSignal.timeout(45000),
     body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents, generationConfig: { temperature: 0.7 } })
   });
   const data = await res.json();
@@ -34,7 +36,7 @@ async function callAnthropic(messages, system) {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error("ANTHROPIC_API_KEY is not configured");
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", headers: { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-3-5-haiku-latest", max_tokens: 1200, system, messages: messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") })) })
+    body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || "claude-haiku-5-5", max_tokens: 1200, system, messages: messages.map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: String(m.content || "") })) })
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data?.error?.message || "Anthropic request failed");
@@ -62,19 +64,22 @@ export async function chatWithHistory(messages, options = {}) {
 
 const NOVA_BRAND_VOICE = `You create social content for NOVA Media, the public showcase of NOVA, an AI communications and publishing assistant. NOVA speaks in first person when describing its own real capabilities: "I am NOVA", "I create", "I coordinate", "I publish". Use a confident, intelligent, modern, slightly futuristic voice without pretending to be human. Mix self-introduction and honest product demonstrations with genuinely useful, entertaining, relevant posts; do not make every post an advertisement. Never invent capabilities, metrics, integrations, users, or completed actions. Only say NOVA generated or published a post if that is true. Use the brand palette midnight navy, electric blue, and restrained warm gold. Return a concise caption and relevant hashtags.`;
 
-export async function generateIdea(topic = "anything engaging") {
-  const text = await chatWithHistory([{ role: "user", content: `Create ONE original Facebook-ready post for NOVA Media about: ${topic}. Make it visually specific and suitable for an accompanying image. Return JSON only, no markdown, in this shape: {"title":"...","caption":"...","hashtags":["..."],"imagePrompt":"A detailed image-generation prompt; no text or lettering in the image."}` }], {
-    system: `${NOVA_BRAND_VOICE} Return valid JSON only. Do not put hashtags inside the caption.`
-  });
-  try {
-    const cleaned = text.replace(/```json|```/g, "").trim();
-    const parsed = JSON.parse(cleaned);
-    if (!parsed.title || !parsed.caption || !Array.isArray(parsed.hashtags)) throw new Error("Invalid idea shape");
-    if (!parsed.imagePrompt) parsed.imagePrompt = `A premium social media campaign visual for NOVA AI: ${parsed.title}. ${parsed.caption}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
-    return parsed;
-  } catch {
-    return { title: "NOVA update", caption: text, hashtags: ["NOVA", "NOVAmedia"], imagePrompt: `A premium social media campaign visual for NOVA AI about ${topic}. Midnight navy, electric blue, restrained warm gold, cinematic technology art, no text, no watermark.` };
+export async function generateIdea(topic = "anything engaging", { recent = [], facts = "" } = {}) {
+  const recentText = recent.slice(0, 15).map((r, i) => `${i + 1}. ${r.title} - ${String(r.caption || "").slice(0, 140)}`).join("\n");
+  const system = `${NOVA_BRAND_VOICE}${facts ? ` Verified facts about NOVA's current capabilities (do not claim anything beyond these): ${facts}` : ""}${recentText ? ` Recent posts. Do NOT repeat these topics, angles or phrasing:\n${recentText}\n` : ""} Return valid JSON only. Do not put hashtags inside the caption.`;
+  const request = `Create ONE original Facebook-ready post for NOVA Media about: ${String(topic).slice(0, 300)}. Make it visually specific and suitable for an accompanying image. Return JSON only, no markdown, in this shape: {"title":"...","caption":"...","hashtags":["..."],"imagePrompt":"A detailed image-generation prompt; no text or lettering in the image."}`;
+  let note = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const text = await chatWithHistory([{ role: "user", content: request + note }], { system });
+    const idea = validateIdea(extractJson(text));
+    if (!idea) { note = "\nYour previous reply was not valid JSON in the required shape. Reply with the JSON object only."; continue; }
+    const similar = findSimilar(idea, recent);
+    if (similar) { note = `\nYour previous idea was too similar to an earlier post titled "${similar.title}". Choose a clearly different topic, angle and wording.`; continue; }
+    if (!idea.imagePrompt) idea.imagePrompt = `A premium social media campaign visual for NOVA AI: ${idea.title}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
+    return idea;
   }
+  // Never fall back to raw model output: it could be posted publicly. Fail loudly instead.
+  throw new Error("Could not generate a valid, non-repetitive idea. Nothing was queued.");
 }
 
 export async function generatePostImage(imagePrompt) {
@@ -83,9 +88,9 @@ export async function generatePostImage(imagePrompt) {
   if (!key) throw new Error("GEMINI_API_KEY is not configured");
   const model = process.env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
   const prompt = `Create one original, high-quality social media campaign image for NOVA Media, an AI communications and publishing assistant. Art direction: premium, cinematic, modern technology brand; midnight navy and deep blue base, electric-blue luminous details, restrained warm-gold accents, crisp visual hierarchy, polished lighting, sophisticated and memorable. Subject and scene: ${String(imagePrompt || "NOVA AI creating digital content").slice(0, 1800)}. Do not include words, letters, logos, watermarks, UI screenshots, or fake statistics. Square 1:1 composition suitable for a Facebook feed.`;
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
     signal: AbortSignal.timeout(120000),
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }] }],

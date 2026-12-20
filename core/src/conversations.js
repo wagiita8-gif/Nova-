@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { query } from "./store.js";
+import { parseChatGPTExport, parseClaudeExport, messageHash } from "./importers.js";
 
 let schemaReady;
 export function ensureConversationSchema() {
@@ -74,7 +75,7 @@ export async function listConversations({ platform, kind, search, limit = 100 } 
   const where = [];
   if (platform) { values.push(platform); where.push(`c.platform=$${values.length}`); }
   if (kind) { values.push(kind); where.push(`c.kind=$${values.length}`); }
-  if (search) { values.push(`%${String(search).slice(0, 150)}%`); where.push(`(c.title ilike $${values.length} or c.contact_name ilike $${values.length} or exists(select 1 from nova_messages m where m.conversation_id=c.id and m.content ilike $${values.length}))`); }
+  if (search) { values.push(`%${String(search).slice(0, 150).replace(/[\\%_]/g, (m) => `\\${m}`)}%`); where.push(`(c.title ilike $${values.length} escape '\\' or c.contact_name ilike $${values.length} escape '\\' or exists(select 1 from nova_messages m where m.conversation_id=c.id and m.content ilike $${values.length} escape '\\'))`); }
   values.push(Math.min(Math.max(Number(limit) || 100, 1), 200));
   const result = await query(`select c.*, (select content from nova_messages m where m.conversation_id=c.id order by created_at desc,id desc limit 1) as last_message,
     (select created_at from nova_messages m where m.conversation_id=c.id order by created_at desc,id desc limit 1) as last_message_at
@@ -113,15 +114,37 @@ function normalizeImportedMessages(payload = {}) {
   return [];
 }
 
+const AI_ROLES = ["assistant", "ai", "model", "claude", "chatgpt", "meta ai", "bot"];
+const HUMAN_ROLES = ["user", "human", "me", "you"];
+
+/** ChatGPT and Claude exports get exact parsing; anything else falls back to the generic message list. */
+function structuredImport(payload) {
+  const parsed = payload.mapping && typeof payload.mapping === "object" ? parseChatGPTExport([payload])[0]
+    : Array.isArray(payload.chat_messages) ? parseClaudeExport([payload])[0] : null;
+  if (!parsed) return null;
+  return {
+    externalId: parsed.externalId || null,
+    title: parsed.title,
+    format: payload.mapping ? "chatgpt-export" : "claude-export",
+    messages: parsed.messages.map((m, i) => ({
+      role: m.role, sender: m.role === "assistant" ? (m.model || "assistant") : "user", content: m.content,
+      createdAt: m.createdAt, externalId: `import:${messageHash(m.role, m.createdAt || `#${i}`, m.content)}`,
+    })),
+  };
+}
+
 export async function importConversation(payload = {}) {
-  const messages = normalizeImportedMessages(payload);
+  const structured = structuredImport(payload);
+  const messages = structured ? structured.messages : normalizeImportedMessages(payload);
   if (!messages.length || messages.length > 5000) throw new Error("Import must contain between 1 and 5000 readable messages");
   const conversation = await createConversation({
     kind: "imported",
     platform: String(payload.platform || payload.source || "imported").slice(0, 80),
-    title: String(payload.title || payload.name || "Imported conversation").slice(0, 200),
+    // A stable external id makes re-importing the same export update the existing conversation instead of duplicating it.
+    externalId: (structured?.externalId || payload.conversation_id || payload.uuid || payload.externalId || payload.id || null) ? String(structured?.externalId || payload.conversation_id || payload.uuid || payload.externalId || payload.id).slice(0, 200) : null,
+    title: String(payload.title || payload.name || structured?.title || "Imported conversation").slice(0, 200),
     contactName: payload.contactName ? String(payload.contactName).slice(0, 200) : null,
-    metadata: { imported: true, importFormat: payload.format || (payload.mapping ? "chatgpt-export" : "generic-json"), sourceLabel: payload.sourceLabel || null }
+    metadata: { imported: true, importFormat: payload.format || structured?.format || "generic-json", sourceLabel: payload.sourceLabel || null }
   });
   let imported = 0;
   for (const message of messages) {
@@ -129,17 +152,13 @@ export async function importConversation(payload = {}) {
     if (Array.isArray(message.content)) content = message.content.map((part) => typeof part === "string" ? part : part?.text || "").filter(Boolean).join("\n");
     if (!content.trim()) continue;
     const roleRaw = String(message.role || message.author || message.sender || "user").toLowerCase();
-    const role = ["assistant", "ai", "model", "claude", "chatgpt", "meta ai"].includes(roleRaw) ? "assistant" : "user";
-    let createdAt = message.created_at || message.timestamp || null;
+    if (roleRaw === "system" || roleRaw === "tool") continue; // not a human or AI turn; previously mislabelled as "user"
+    const role = AI_ROLES.includes(roleRaw) ? "assistant" : HUMAN_ROLES.includes(roleRaw) ? "user" : "user";
+    let createdAt = message.createdAt || message.created_at || message.timestamp || null;
     if (typeof createdAt === "number") createdAt = new Date(createdAt < 100000000000 ? createdAt * 1000 : createdAt).toISOString();
+    const externalId = message.externalId || (message.id ? `import:${String(message.id).slice(0, 180)}` : message.uuid ? `import:${String(message.uuid).slice(0, 180)}` : null);
     await addMessage(conversation.id, {
-      role,
-      sender: message.sender || message.author || roleRaw,
-      content,
-      source: "imported",
-      externalId: message.id ? `import:${String(message.id).slice(0, 180)}` : null,
-      createdAt,
-      metadata: { originalRole: roleRaw }
+      role, sender: message.sender || message.author || roleRaw, content, source: "imported", externalId, createdAt, metadata: { originalRole: roleRaw }
     });
     imported++;
   }
