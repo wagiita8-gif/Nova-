@@ -50,3 +50,14 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
 .comment-message p { margin:7px 0; white-space:pre-wrap; }
 .comment-message small { display:block; }
 @media(max-width:680px) { .comment-message.reply { margin-left:12px; } }
+
+.compose textarea, .compose-panel textarea { width:100%; box-sizing:border-box; font:inherit; padding:10px; border:1px solid var(--line); border-radius:9px; background:var(--card); color:inherit; margin:6px 0; }
+.compose-panel { border:1px solid var(--line); border-radius:12px; padding:12px; margin:10px 0; }
+.compose-panel input[type="text"], .compose-panel input:not([type]), .compose-panel select { width:100%; box-sizing:border-box; margin:6px 0; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
+.chip { border:1px solid var(--line); border-radius:20px; padding:8px 12px; }
+.chip.on { border-color:#4a6cf7; }
+.over { color:#c0392b; font-weight:600; }
+.problems { color:#c0392b; }
+.notice-line { color:#8a6d1d; }
+button.link { background:none; border:0; padding:0; text-decoration:underline; cursor:pointer; color:inherit; }

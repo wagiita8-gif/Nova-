@@ -7,11 +7,12 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, ensureSchedulerSchema, startScheduler } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
-import { saveMedia, getPublicInstagramMedia } from "./media.js";
+import { saveMedia, getPublicInstagramMedia, copyMedia, deleteMedia } from "./media.js";
+import { createComposer } from "./composer.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
@@ -31,6 +32,7 @@ app.use(cors({ origin(origin, callback) {
   return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
 } }));
 app.use(createAuthGate()); // API key check first; fails closed when NOVA_API_KEY is missing
+app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
@@ -86,6 +88,23 @@ app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
   }
   res.json(await queue.get(item.id));
 }));
+const composer = createComposer({
+  queue, platforms, logEvent,
+  scheduler: { approveAndSchedule, rejectItem, getScheduleSettings, getJobsForItem },
+  media: { saveMedia, copyMedia, deleteMedia },
+});
+// Validation problems carry per-platform details, so these routes answer them directly.
+const composerRoute = (fn) => async (req, res) => {
+  try { await fn(req, res); }
+  catch (e) {
+    if (e.details) return res.status(e.statusCode || 422).json({ error: e.message, details: e.details });
+    res.status(e.statusCode || 500).json({ error: e.message || "Internal server error" });
+  }
+};
+app.get("/api/composer/rules", route(async (req, res) => res.json(await composer.rules())));
+app.post("/api/composer/posts", composerRoute(async (req, res) => res.status(201).json(await composer.createPosts(req.body))));
+app.patch("/api/queue/:id", composerRoute(async (req, res) => res.json(await composer.editItem(req.params.id, req.body || {}))));
+app.delete("/api/queue/:id/media", composerRoute(async (req, res) => res.json(await composer.removeMedia(req.params.id))));
 app.get("/api/queue", route(async (req, res) => res.json(await queue.all())));
 app.post("/api/queue/:id/media", route(async (req, res) => {
   const item = await queue.get(req.params.id);

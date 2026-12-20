@@ -53,3 +53,27 @@ export function retryDecision({ attemptsMade, maxAttempts = 3, retryMinutes = 15
   if (attemptsMade >= maxAttempts) return { status: "failed", delayMinutes: 0 };
   return { status: "scheduled", delayMinutes: retryMinutes };
 }
+
+/**
+ * Resolve an exact publish time chosen by the user.
+ * Give either `at` (an ISO time with a timezone, e.g. 2026-12-20T15:30:00Z) or `localAt` (YYYY-MM-DDTHH:mm, read in `timezone`).
+ */
+export function resolveExplicitTime({ at, localAt, timezone, now = new Date(), minLeadMinutes = 2, maxDays = 365 }) {
+  let when;
+  if (at && localAt) return { ok: false, error: "Give either a UTC time or a local time, not both." };
+  if (at) {
+    if (typeof at !== "string" || !/(Z|[+-]\d{2}:?\d{2})$/.test(at)) return { ok: false, error: "The time must include a timezone, for example 2026-12-20T15:30:00Z." };
+    when = new Date(at);
+  } else if (localAt) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/.exec(String(localAt));
+    if (!m) return { ok: false, error: "Use the format YYYY-MM-DDTHH:mm for the local time." };
+    const [year, month, day, hour, minute] = m.slice(1).map(Number);
+    const check = new Date(Date.UTC(year, month - 1, day, hour, minute));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day || check.getUTCHours() !== hour) return { ok: false, error: "That date and time is not valid." };
+    when = localToUtc({ year, month, day, hour, minute }, timezone);
+  } else return { ok: false, error: "Choose a date and time." };
+  if (Number.isNaN(when.getTime())) return { ok: false, error: "That date and time is not valid." };
+  if (when.getTime() < now.getTime() + minLeadMinutes * 60_000) return { ok: false, error: `Choose a time at least ${minLeadMinutes} minutes from now.` };
+  if (when.getTime() > now.getTime() + maxDays * 86_400_000) return { ok: false, error: `Choose a time within the next ${maxDays} days.` };
+  return { ok: true, iso: when.toISOString() };
+}

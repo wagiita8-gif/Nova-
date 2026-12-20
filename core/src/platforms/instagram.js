@@ -1,4 +1,5 @@
 import { getInstagramMediaUrl } from "../media.js";
+import { countHashtags } from "../platform-rules.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const graph = (path) => `https://graph.facebook.com/${VERSION}/${path}`;
@@ -77,6 +78,8 @@ export default {
     }
 
     const caption = captionFor(item);
+    const tagCount = countHashtags(caption);
+    if (tagCount > 30) return { ok: false, permanent: true, note: `Instagram allows at most 30 hashtags; this post has ${tagCount}. Edit it and try again.` };
     let container;
     try {
       container = await graphRequest(`${encodeURIComponent(process.env.INSTAGRAM_ACCOUNT_ID)}/media`, {
@@ -91,7 +94,12 @@ export default {
     // Meta processes the image after container creation. Confirm it is ready before publishing.
     let ready = false;
     for (let attempt = 0; attempt < 6; attempt++) {
-      const status = await graphRequest(`${encodeURIComponent(container.id)}?fields=status_code`);
+      let status;
+      try { status = await graphRequest(`${encodeURIComponent(container.id)}?fields=status_code`); }
+      catch (error) {
+        // Nothing has been published yet, so a failed status check is safe to retry (it is not an uncertain outcome).
+        return { ok: false, permanent: false, note: `Could not check Instagram's processing status (${error.message}). Nothing was published; it will be retried.` };
+      }
       if (status.status_code === "FINISHED") { ready = true; break; }
       if (status.status_code === "ERROR" || status.status_code === "EXPIRED") {
         return { ok: false, note: `Instagram could not process the image (${status.status_code}).`, permanent: true };

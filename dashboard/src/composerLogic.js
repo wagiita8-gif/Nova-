@@ -1,0 +1,33 @@
+// Pure logic behind the composer form. No React, no browser APIs, so it is unit-tested with `node --test`.
+export const parseTags = (text) => [...new Set(String(text || "").split(/[\s,]+/).map((t) => t.replace(/^#+/, "")).filter(Boolean))];
+
+export const fullLength = (content) => {
+  const tags = parseTags(content.hashtags);
+  return (content.caption.trim() + (tags.length ? `\n\n${tags.map((t) => `#${t}`).join(" ")}` : "")).length;
+};
+
+/**
+ * Build the /api/composer/posts request.
+ * In shared mode the first image is uploaded once and the other platforms point at it with { sameAs: index }.
+ */
+export async function buildTargets({ chosen, sharedMode, shared, custom, plans, readBase64 }) {
+  const targets = [];
+  let firstUpload = -1;
+  for (const [index, platform] of chosen.entries()) {
+    const content = sharedMode ? shared : custom[platform] || { caption: "", hashtags: "", file: null, altText: "" };
+    const plan = plans[platform] || { scheduleMode: "slot", localAt: "", approve: true };
+    const target = {
+      platform, caption: content.caption, hashtags: content.hashtags, approve: plan.approve,
+      schedule: plan.scheduleMode === "at" ? { mode: "at", localAt: plan.localAt } : { mode: "slot" },
+    };
+    if (content.file) {
+      if (sharedMode && firstUpload >= 0) target.media = { sameAs: firstUpload };
+      else {
+        target.media = { upload: { mimeType: content.file.type, data: await readBase64(content.file), altText: content.altText || undefined } };
+        if (sharedMode) firstUpload = index;
+      }
+    }
+    targets.push(target);
+  }
+  return targets;
+}

@@ -154,3 +154,7 @@ These checks do not replace live Neon, Render, Meta webhook or real account publ
 ## Audit, roadmap and deployment
 
 See `AUDIT.md` for the technical audit and roadmap, and `DEPLOY-RENDER.md` for deployment steps and environment-variable changes.
+
+## Composer
+
+See `COMPOSER.md` for the multi-platform composer (independent content, media and schedule per platform).

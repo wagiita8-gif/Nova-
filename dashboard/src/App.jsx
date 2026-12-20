@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Composer, EditPost } from "./Composer.jsx";
 
 const API = import.meta.env.VITE_API || "http://localhost:3001";
 const call = async (path, method = "GET", body) => {
@@ -9,7 +10,7 @@ const call = async (path, method = "GET", body) => {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  if (!response.ok) { const error = new Error(data.error || `Request failed (${response.status})`); error.details = data.details; throw error; }
   return data;
 };
 
@@ -24,6 +25,7 @@ export default function App() {
   const [chatConversationId, setChatConversationId] = useState("");
   const [chatProvider, setChatProvider] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editingId, setEditingId] = useState("");
   const [schedule, setSchedule] = useState({ timezone: "Africa/Nairobi", platforms: {} });
   const [jobs, setJobs] = useState([]);
   const [scheduleBusy, setScheduleBusy] = useState(false);
@@ -326,8 +328,10 @@ export default function App() {
       </label>
 
       <nav>
-        {["queue", "schedule", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+        {["queue", "compose", "schedule", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
+
+      {tab === "compose" && <section><Composer call={call} setNotice={setNotice} onCreated={refresh} /></section>}
 
       {tab === "queue" && <section>
         <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>
@@ -338,8 +342,12 @@ export default function App() {
           <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
             <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />
           </label>
+          {i.groupId && <small className="line">Group {i.groupId.slice(0, 8)} · {(i.platforms || []).join(", ")}</small>}
+          {i.scheduleMode === "at" && i.scheduledFor && <small className="line">Planned: {new Date(i.scheduledFor).toLocaleString()}</small>}
           {i.scheduling?.map((j, n) => <small key={n} className="line">{j.platform}: {j.scheduled_at ? new Date(j.scheduled_at).toLocaleString() : j.note}</small>)}
           {i.results && Object.entries(i.results).map(([p, r]) => <small key={p} className="line">{p}: {r.ok ? "published" : r.note}</small>)}
+          {i.status !== "posted" && i.status !== "rejected" && <button className="line" onClick={() => setEditingId(editingId === i.id ? "" : i.id)}>{editingId === i.id ? "Close editor" : "Edit"}</button>}
+          {editingId === i.id && <EditPost item={i} call={call} timezone={schedule.timezone} setNotice={setNotice} onSaved={() => { setEditingId(""); refresh(); }} />}
           {(i.status === "pending" || i.status === "failed") && <div className="row"><button className="go" onClick={async () => { try { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Approve & schedule</button><button onClick={async () => { try { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Reject</button></div>}
         </div>)}
       </section>}

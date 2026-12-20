@@ -1,0 +1,177 @@
+import { randomUUID } from "node:crypto";
+import { PLATFORM_RULES, rulesFor, validateTarget } from "./platform-rules.js";
+import { checkImage } from "./media-validation.js";
+
+const MAX_TARGETS = 4;
+const LOCKED_JOB_STATES = ["processing", "posted", "needs_review"];
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+const httpError = (statusCode, message, details) => Object.assign(new Error(message), { statusCode, ...(details ? { details } : {}) });
+
+/**
+ * Multi-platform composer. Every platform gets its OWN queue item (a "variant") with its own caption, media,
+ * schedule, approval and publishing job. Variants made together share a groupId so the dashboard can show them together.
+ * All dependencies are injected so the logic is unit-tested without a database.
+ */
+export function createComposer({ queue, platforms, scheduler, media, logEvent = async () => {}, now = () => new Date(), newId = randomUUID }) {
+  async function rules() {
+    const settings = await scheduler.getScheduleSettings();
+    return {
+      timezone: settings.timezone,
+      platforms: Object.fromEntries(Object.entries(PLATFORM_RULES).map(([name, r]) => [name, {
+        ...r, connected: !!platforms[name]?.enabled(), recurringSchedule: !!settings.platforms?.[name]?.enabled && !!settings.platforms?.[name]?.times?.length,
+      }])),
+      video: { supported: false, note: "Video and Reels are not supported yet. Phase 1 covers text and images." },
+    };
+  }
+
+  function decodeUpload(upload) {
+    const mimeType = String(upload?.mimeType || "");
+    const encoded = String(upload?.data || "");
+    if (!encoded || !BASE64.test(encoded)) return { error: "The image data is missing or not valid base64." };
+    const data = Buffer.from(encoded, "base64");
+    const problem = checkImage(mimeType, data);
+    return problem ? { error: problem } : { mimeType, data, altText: upload.altText ? String(upload.altText).slice(0, 300) : null };
+  }
+
+  async function createPosts(body = {}) {
+    const targets = Array.isArray(body.targets) ? body.targets : [];
+    if (!targets.length) throw httpError(400, "Choose at least one platform.");
+    if (targets.length > MAX_TARGETS) throw httpError(400, `You can post to at most ${MAX_TARGETS} platforms at once.`);
+    const settings = await scheduler.getScheduleSettings();
+
+    // 1. Validate everything first. Nothing is created unless every platform is valid.
+    const seen = new Set();
+    const prepared = [];
+    const details = [];
+    targets.forEach((target, index) => {
+      const platform = String(target?.platform || "");
+      const errors = [];
+      if (seen.has(platform)) errors.push("Each platform can appear only once per post. Create a second post for another version.");
+      seen.add(platform);
+      if (!platforms[platform]) errors.push(`${platform || "That platform"} is not supported.`);
+      else if (!platforms[platform].enabled()) errors.push(`${platform} is not connected.`);
+
+      let mediaPlan = null;
+      const m = target?.media;
+      if (m && typeof m === "object" && m.upload) {
+        const decoded = decodeUpload({ ...m.upload, altText: m.upload.altText || target.altText });
+        if (decoded.error) errors.push(decoded.error); else mediaPlan = { kind: "upload", ...decoded };
+      } else if (m && typeof m === "object" && m.sameAs !== undefined) {
+        const source = targets[m.sameAs];
+        if (!Number.isInteger(m.sameAs) || m.sameAs === index || !source?.media?.upload) errors.push("\"Same image\" must point to another platform in this post that has an uploaded image.");
+        else mediaPlan = { kind: "copy", from: m.sameAs };
+      } else if (m) errors.push("Unrecognised media. Use an image upload or \"same image as\" another platform.");
+
+      const v = validateTarget(target, { hasMedia: !!mediaPlan, now: now(), scheduleSettings: settings, timezone: settings.timezone });
+      errors.push(...v.errors);
+      if (errors.length) details.push({ index, platform, errors });
+      else prepared.push({ index, platform, value: v.value, mediaPlan });
+    });
+    if (details.length) throw httpError(422, "Some platforms need fixing. Nothing was created.", details);
+
+    // 2. Create one item per platform.
+    const groupId = newId();
+    const title = String(body.title || prepared[0].value.caption).replace(/\s+/g, " ").trim().slice(0, 80) || "Composer post";
+    const created = new Map(); // target index -> item
+    const rollback = async () => {
+      for (const item of created.values()) {
+        try { await scheduler.rejectItem(item.id); } catch { /* best effort */ }
+        try { await media.deleteMedia(item.id); } catch { /* best effort */ }
+      }
+      await logEvent("composer_rolled_back", { groupId });
+    };
+    try {
+      for (const p of prepared) {
+        const item = await queue.add({
+          title, caption: p.value.caption, hashtags: p.value.hashtags, platforms: [p.platform],
+          groupId, source: "composer", approved: false, status: "pending",
+          scheduleMode: p.value.scheduleMode, ...(p.value.scheduledFor ? { scheduledFor: p.value.scheduledFor } : {}),
+        });
+        created.set(p.index, item);
+      }
+      for (const p of prepared) { // uploads first, then copies, so "same image" always has its source
+        if (p.mediaPlan?.kind !== "upload") continue;
+        const item = created.get(p.index);
+        const asset = await media.saveMedia(item.id, { mimeType: p.mediaPlan.mimeType, data: p.mediaPlan.data, altText: p.mediaPlan.altText || title });
+        await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+      }
+      for (const p of prepared) {
+        if (p.mediaPlan?.kind !== "copy") continue;
+        const item = created.get(p.index);
+        const copied = await media.copyMedia(created.get(p.mediaPlan.from).id, item.id);
+        if (!copied) throw new Error("The image to copy was not found.");
+        await queue.update(item.id, { media: { type: "image", mimeType: copied.mime_type, altText: copied.alt_text } });
+      }
+    } catch (error) {
+      await rollback();
+      throw error;
+    }
+
+    // 3. Approve and schedule where requested. A problem here is reported per platform and does not undo the others.
+    const outcomes = [];
+    for (const p of prepared) {
+      const item = created.get(p.index);
+      let error = null;
+      if (p.value.approve) {
+        try { await scheduler.approveAndSchedule(item.id); } catch (e) { error = e.message; }
+      }
+      const fresh = (await queue.get(item.id)) || item;
+      outcomes.push({
+        id: item.id, platform: p.platform, status: fresh.status, scheduleMode: fresh.scheduleMode, scheduledFor: fresh.scheduledFor || null,
+        scheduling: fresh.scheduling || null, hasMedia: !!fresh.media, approved: !!fresh.approved, ...(error ? { error } : {}),
+      });
+    }
+    await logEvent("composer_post_created", { groupId, platforms: prepared.map((p) => p.platform), approved: prepared.filter((p) => p.value.approve).length });
+    return { groupId, title, items: outcomes };
+  }
+
+  async function assertEditable(id) {
+    const item = await queue.get(id);
+    if (!item) throw httpError(404, "Queue item not found");
+    const jobs = await scheduler.getJobsForItem(id);
+    if (item.status === "posted" || jobs.some((j) => LOCKED_JOB_STATES.includes(j.status))) {
+      throw httpError(409, "This post is being published, was published, or needs review on the platform, so it cannot be edited.");
+    }
+    return { item, jobs };
+  }
+
+  async function editItem(id, patch = {}) {
+    const { item, jobs } = await assertEditable(id);
+    const settings = await scheduler.getScheduleSettings();
+    const scheduleChanged = patch.schedule !== undefined;
+    const next = {
+      caption: patch.caption !== undefined ? patch.caption : item.caption,
+      hashtags: patch.hashtags !== undefined ? patch.hashtags : item.hashtags,
+      title: patch.title !== undefined ? String(patch.title).trim().slice(0, 80) || item.title : item.title,
+    };
+    const schedule = scheduleChanged ? patch.schedule : { mode: "slot" }; // an unchanged schedule is not re-validated
+    const problems = [];
+    let valid = null;
+    for (const platform of item.platforms || []) {
+      const v = validateTarget({ platform, caption: next.caption, hashtags: next.hashtags, schedule, approve: scheduleChanged && item.approved === true }, { hasMedia: !!item.media, now: now(), scheduleSettings: settings, timezone: settings.timezone });
+      if (!v.ok) problems.push({ platform, errors: v.errors }); else valid = valid || v.value;
+    }
+    if (problems.length) throw httpError(422, "The changes are not valid. Nothing was saved.", problems);
+    await queue.update(id, {
+      caption: valid.caption, hashtags: valid.hashtags, title: next.title,
+      ...(scheduleChanged ? { scheduleMode: valid.scheduleMode, scheduledFor: valid.scheduledFor } : {}),
+    });
+    // A caption-only edit keeps the existing publish time. A schedule change (or a post with no active job) re-plans the job.
+    if (item.approved && (scheduleChanged || !jobs.some((j) => j.status === "scheduled"))) await scheduler.approveAndSchedule(id);
+    await logEvent("queue_item_edited", { id, fields: Object.keys(patch).filter((k) => ["caption", "hashtags", "title", "schedule"].includes(k)) });
+    return queue.get(id);
+  }
+
+  async function removeMedia(id) {
+    const { item } = await assertEditable(id);
+    const needsImage = (item.platforms || []).some((p) => rulesFor(p)?.mediaRequired);
+    if (needsImage && item.approved) throw httpError(409, "Instagram needs an image. Upload a replacement instead, or reject the post.");
+    await media.deleteMedia(id);
+    await queue.update(id, { media: null });
+    await logEvent("queue_image_removed", { id });
+    return queue.get(id);
+  }
+
+  return { rules, createPosts, editItem, removeMedia };
+}

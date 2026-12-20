@@ -61,3 +61,20 @@ test("retryDecision stops after the maximum attempts (regression: attempts used 
   assert.equal(retryDecision({ attemptsMade: 3 }).status, "failed");
   assert.equal(retryDecision({ attemptsMade: 7 }).status, "failed");
 });
+
+import { resolveExplicitTime } from "../src/schedule-logic.js";
+const T0 = new Date("2026-12-16T09:00:00Z");
+test("resolveExplicitTime reads local times in the schedule timezone", () => {
+  assert.deepEqual(resolveExplicitTime({ localAt: "2026-12-17T18:30", timezone: "Africa/Nairobi", now: T0 }), { ok: true, iso: "2026-12-17T15:30:00.000Z" });
+});
+test("resolveExplicitTime accepts UTC times with a zone and refuses ambiguous ones", () => {
+  assert.equal(resolveExplicitTime({ at: "2026-12-17T15:30:00Z", timezone: "Africa/Nairobi", now: T0 }).ok, true);
+  assert.match(resolveExplicitTime({ at: "2026-12-17T15:30:00", timezone: "Africa/Nairobi", now: T0 }).error, /timezone/);
+  assert.match(resolveExplicitTime({ at: "2026-12-17T15:30:00Z", localAt: "2026-12-17T18:30", timezone: "Africa/Nairobi", now: T0 }).error, /not both/);
+});
+test("resolveExplicitTime enforces a lead time and a 365-day horizon", () => {
+  assert.match(resolveExplicitTime({ at: "2026-12-16T09:01:00Z", timezone: "UTC", now: T0 }).error, /2 minutes/);
+  assert.equal(resolveExplicitTime({ at: "2026-12-16T09:03:00Z", timezone: "UTC", now: T0 }).ok, true);
+  assert.match(resolveExplicitTime({ at: "2028-01-01T00:00:00Z", timezone: "UTC", now: T0 }).error, /365 days/);
+  assert.match(resolveExplicitTime({ timezone: "UTC", now: T0 }).error, /Choose a date/);
+});

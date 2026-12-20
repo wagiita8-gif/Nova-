@@ -1,3 +1,10 @@
+# NOVA v0.5: multi-platform composer (Phase 1)
+
+See COMPOSER.md (usage, API, tests) and COMPOSER-AUDIT-AND-DESIGN.md (audit and design).
+New Compose tab: same or different content per platform, an independent image and schedule for each, exact date and time, save-for-review or schedule. Queue cards can be edited. Instagram images keep their shape when allowed. Instagram status-check errors are retryable. No new environment variables; video/Reels are not included yet.
+
+---
+
 # NOVA v0.4
 
 See AUDIT.md (findings, platform research, roadmap) and DEPLOY-RENDER.md (steps and environment changes).

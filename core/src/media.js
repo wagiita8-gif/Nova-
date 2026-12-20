@@ -1,8 +1,7 @@
 import { signPublicMediaUrl } from "./media-signing.js";
 import sharp from "sharp";
 import { query } from "./store.js";
-
-const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+import { checkImage, instagramTargetSize } from "./media-validation.js";
 
 const PUBLIC_MEDIA_TTL_SECONDS = 60 * 60;
 
@@ -25,12 +24,16 @@ export async function getInstagramMediaUrl(itemId) {
 export async function getPublicInstagramMedia(itemId) {
   const media = await getMedia(itemId);
   if (!media) return null;
-  // Instagram's Content Publishing API accepts JPEG images only. Convert the stored original
-  // to a square JPEG copy for Instagram; Facebook continues using the untouched original.
+  // Instagram's Content Publishing API accepts JPEG images only. Convert the stored original to a JPEG copy
+  // for Instagram, keeping its shape when Instagram accepts it (4:5 to 1.91:1) and padding only when it does not.
+  // Facebook continues using the untouched original.
+  const meta = await sharp(media.data, { failOn: "error" }).metadata();
+  const rotated = (meta.orientation || 1) >= 5; // EXIF orientations 5-8 swap width and height
+  const size = instagramTargetSize(rotated ? meta.height : meta.width, rotated ? meta.width : meta.height);
   const converted = await sharp(media.data, { failOn: "error" })
     .rotate()
     .flatten({ background: "#ffffff" })
-    .resize(1080, 1080, { fit: "contain", background: "#ffffff" })
+    .resize(size.width, size.height, { fit: "contain", background: "#ffffff" })
     .jpeg({ quality: 88, mozjpeg: true })
     .toBuffer();
   return { data: converted, mimeType: "image/jpeg" };
@@ -40,19 +43,6 @@ function invalidMedia(message) {
   const error = new Error(message);
   error.statusCode = 400;
   return error;
-}
-
-function matchesImageSignature(mimeType, data) {
-  if (mimeType === "image/png") {
-    return data.length >= 8 && data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
-  }
-  if (mimeType === "image/jpeg") {
-    return data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
-  }
-  if (mimeType === "image/webp") {
-    return data.length >= 12 && data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP";
-  }
-  return false;
 }
 
 export async function ensureMediaSchema() {
@@ -68,10 +58,9 @@ export async function ensureMediaSchema() {
 }
 
 export async function saveMedia(itemId, { mimeType, data, altText = null }) {
-  if (!itemId || !Buffer.isBuffer(data) || !data.length) throw invalidMedia("A valid item ID and image buffer are required");
-  if (!["image/png", "image/jpeg", "image/webp"].includes(mimeType)) throw invalidMedia("Unsupported image type");
-  if (data.length > MAX_MEDIA_BYTES) throw invalidMedia("Image exceeds the 8 MB storage limit");
-  if (!matchesImageSignature(mimeType, data)) throw invalidMedia("Image content does not match its declared file type");
+  if (!itemId) throw invalidMedia("A valid item ID and image buffer are required");
+  const problem = checkImage(mimeType, data);
+  if (problem) throw invalidMedia(problem);
   await ensureMediaSchema();
   await query(
     `insert into nova_media_assets(item_id,mime_type,data,alt_text)
@@ -112,4 +101,23 @@ export async function purgeOrphanMedia(validItemIds) {
   await ensureMediaSchema();
   const r = await query("delete from nova_media_assets where not (item_id = any($1::text[])) and created_at < now() - interval '1 day'", [validItemIds]);
   return r.rowCount;
+}
+
+/** Copy one post's image to another post (used when the same image goes to several platforms). Returns the copied row or null. */
+export async function copyMedia(fromItemId, toItemId) {
+  await ensureMediaSchema();
+  const r = await query(
+    `insert into nova_media_assets(item_id,mime_type,data,alt_text)
+     select $2, mime_type, data, alt_text from nova_media_assets where item_id=$1
+     on conflict(item_id) do update set mime_type=excluded.mime_type, data=excluded.data, alt_text=excluded.alt_text, created_at=now()
+     returning mime_type, alt_text`,
+    [fromItemId, toItemId]
+  );
+  return r.rows[0] || null;
+}
+
+export async function deleteMedia(itemId) {
+  await ensureMediaSchema();
+  const r = await query("delete from nova_media_assets where item_id=$1", [itemId]);
+  return r.rowCount > 0;
 }

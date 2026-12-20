@@ -192,6 +192,14 @@ export async function approveAndSchedule(itemInput) {
   const settings = await getScheduleSettings();
   const jobs = [];
   for (const platform of item.platforms || []) {
+    if (item.scheduleMode === "at") {
+      // The user chose an exact time in the composer. This does not depend on the recurring-slot settings.
+      const when = item.scheduledFor ? new Date(item.scheduledFor) : null;
+      if (!platforms[platform]?.enabled()) jobs.push({ platform, scheduled: false, note: "Platform is not connected" });
+      else if (!when || Number.isNaN(when.getTime()) || when <= new Date()) jobs.push({ platform, scheduled: false, note: "The chosen time has passed. Edit the post and choose a new time." });
+      else jobs.push(await scheduleItem(item, platform, when.toISOString()));
+      continue;
+    }
     const config = settings.platforms[platform];
     if (!config?.enabled || !config.times?.length) { jobs.push({ platform, scheduled: false, note: "No active schedule configured" }); continue; }
     if (!platforms[platform]?.enabled()) { jobs.push({ platform, scheduled: false, note: "Platform is not connected" }); continue; }
@@ -217,6 +225,11 @@ export async function rejectItem(id) {
   if (item.scheduleSlot) await query("update nova_schedule_slots set status='rejected',updated_at=now() where slot_key=$1", [item.scheduleSlot]);
   await logEvent("rejected", { id });
   return item;
+}
+
+export async function getJobsForItem(itemId) {
+  await ensureSchema();
+  return (await query("select id,platform,status,scheduled_at,attempts from nova_publish_jobs where item_id=$1 order by id", [itemId])).rows;
 }
 
 async function publishDue() {
