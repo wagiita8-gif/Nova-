@@ -1,6 +1,40 @@
+import { signPublicMediaUrl } from "./media-signing.js";
+import sharp from "sharp";
 import { query } from "./store.js";
 
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+
+const PUBLIC_MEDIA_TTL_SECONDS = 60 * 60;
+
+
+export async function getInstagramMediaUrl(itemId) {
+  const media = await getMedia(itemId);
+  if (!media) return null;
+  const base = process.env.NOVA_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!base) throw new Error("Set NOVA_PUBLIC_URL to the public HTTPS URL of the NOVA backend so Instagram can fetch post images.");
+  let publicBase;
+  try { publicBase = new URL(base); } catch { throw new Error("NOVA_PUBLIC_URL must be a valid HTTPS URL for the NOVA backend."); }
+  if (publicBase.protocol !== "https:") throw new Error("Instagram media delivery requires NOVA_PUBLIC_URL to use HTTPS.");
+  const expires = Math.floor(Date.now() / 1000) + PUBLIC_MEDIA_TTL_SECONDS;
+  const signature = signPublicMediaUrl(itemId, expires);
+  publicBase.pathname = `${publicBase.pathname.replace(/\/$/, "")}/media/public/${encodeURIComponent(itemId)}`;
+  publicBase.search = new URLSearchParams({ expires: String(expires), signature }).toString();
+  return publicBase.toString();
+}
+
+export async function getPublicInstagramMedia(itemId) {
+  const media = await getMedia(itemId);
+  if (!media) return null;
+  // Instagram's Content Publishing API accepts JPEG images only. Convert the stored original
+  // to a square JPEG copy for Instagram; Facebook continues using the untouched original.
+  const converted = await sharp(media.data, { failOn: "error" })
+    .rotate()
+    .flatten({ background: "#ffffff" })
+    .resize(1080, 1080, { fit: "contain", background: "#ffffff" })
+    .jpeg({ quality: 88, mozjpeg: true })
+    .toBuffer();
+  return { data: converted, mimeType: "image/jpeg" };
+}
 
 function invalidMedia(message) {
   const error = new Error(message);

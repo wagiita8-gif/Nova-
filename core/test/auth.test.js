@@ -53,3 +53,11 @@ test("rate limiter and helpers", () => {
   assert.equal(safeEqual("a", "a"), true); assert.equal(safeEqual("a", "ab"), false);
   assert.equal(bearerToken({ headers: { authorization: "Bearer xyz" } }), "xyz");
 });
+
+
+test("signed public media route is allowed through the API-key gate for its own signature check", () => {
+  const gate = createAuthGate({ env: {} });
+  const r = res(); let passed = false;
+  gate(req(null, "/media/public/item-123"), r, () => { passed = true; });
+  assert.equal(passed, true);
+});

@@ -14,14 +14,16 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - One-day-ahead content preparation and per-platform scheduling using `Africa/Nairobi` by default.
 - Publishing pause switch, auto-approval setting, job retry handling and duplicate-job constraints.
 - Stale in-flight publish jobs are marked `needs_review` instead of being blindly retried. The dashboard offers a manual retry only after the user confirms they checked that the platform did not publish the item.
-- Facebook Page publishing is disabled unless `FB_DESTINATION=page` is explicitly set.
+- Facebook Page publishing remains available through the existing `FB_PAGE_TOKEN` configuration.
+- Instagram single-image Feed publishing is implemented for the linked professional account, using the same Facebook Page token and the `instagram_content_publish` permission.
+- Instagram media is served through short-lived HMAC-signed URLs and converted to a square JPEG copy; the stored original used by Facebook is unchanged.
 - Official WhatsApp Business Cloud API webhook ingestion and text sending, when configured with the required Meta Business credentials.
 - Production API-key protection, CORS allow-listing and webhook signature verification when configured.
 
 ## Important limitations — not represented as complete
 
 - Facebook personal-profile publishing is not implemented. The Facebook adapter is for Pages only.
-- TikTok and Instagram publishing adapters remain unavailable stubs in this package.
+- TikTok publishing remains an unavailable stub. Instagram currently supports single-image Feed posts only; Reels, Stories, carousels, DMs and Instagram comment automation are not included in this update.
 - YouTube upload integration is not implemented.
 - WhatsApp integration is for the WhatsApp Business Cloud API. It is not an automation bridge for an ordinary personal WhatsApp app/account. Meta Business setup, webhook registration and permissions are required.
 - Facebook Messenger and Instagram DM integrations are not implemented.
@@ -78,9 +80,13 @@ See `core/.env.example`. Important variables:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
 - `NODE_ENV`, `NOVA_API_KEY`, `DASHBOARD_ORIGIN`
 - `FB_DESTINATION`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`, `FB_API_VERSION`
+- `INSTAGRAM_ENABLED`, `INSTAGRAM_ACCOUNT_ID`; Instagram reuses `FB_PAGE_TOKEN` and the linked `FB_PAGE_ID`
+- `NOVA_PUBLIC_URL` (optional when Render provides `RENDER_EXTERNAL_URL`); `MEDIA_URL_SECRET` (optional, defaults to `NOVA_API_KEY`)
 - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `META_APP_SECRET`
 
 Never commit `.env` or paste API tokens into public issues or chats. If a token has been exposed, revoke it and issue a replacement.
+
+Instagram publishing requires an attached image. If Gemini image generation is disabled, autonomous Instagram items remain pending for an image to be attached and approved; NOVA will not auto-publish a text-only Instagram item. The public media route exposes only a signed, expiring image URL and does not expose the API key.
 
 ## WhatsApp Business setup outline
 

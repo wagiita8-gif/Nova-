@@ -208,7 +208,7 @@ export default function App() {
       });
       const encoded = String(dataUrl).split(",")[1];
       await call(`/api/queue/${item.id}/media`, "POST", { mimeType: imageBlob.type, data: encoded, altText: item.title || "NOVA post image" });
-      setNotice("Image attached to the queued post. Facebook will use it when the post publishes.");
+      setNotice("Image attached. Facebook can use the original; Instagram receives a private, signed JPEG copy when publishing.");
       await refresh();
     } catch (e) { setNotice(e.message); }
     finally { setBusy(false); }
@@ -377,7 +377,7 @@ export default function App() {
       </section>}
 
       {tab === "connections" && <section>
-        <h2>Connected services</h2><h3>Social platforms</h3>{Object.entries(platforms).filter(([k]) => k !== "whatsapp").map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.enabled ? "good" : "bad"}`}>{p.enabled ? "Connected" : "Not connected"}</span><small className="line">{p.note}</small></div>)}
+        <h2>Connected services</h2><h3>Social platforms</h3>{Object.entries(platforms).filter(([k]) => k !== "whatsapp").map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.enabled ? "good" : "bad"}`}>{p.enabled ? "Configured" : "Not connected"}</span><small className="line">{p.note}</small>{name === "instagram" && <button disabled={!p.enabled || busy} onClick={async () => { setBusy(true); try { const result = await call("/api/platforms/instagram/check", "POST"); setNotice(result.ok ? `Instagram connected: @${result.account.username} · ${result.account.mediaCount} posts.` : result.note); } catch (error) { setNotice(error.message); } finally { setBusy(false); } }}>Verify Instagram connection</button>}</div>)}
         <div className="card"><b>WhatsApp Business</b><span className={`state ${platforms.whatsapp?.enabled ? "good" : "bad"}`}>{platforms.whatsapp?.enabled ? "Configured" : "Not configured"}</span><small className="line">{platforms.whatsapp?.note}. This uses the official Business Cloud API, not ordinary personal WhatsApp automation.</small></div>
         <h3>AI providers</h3>{aiProviders && Object.entries(aiProviders.providers).map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.configured ? "good" : "bad"}`}>{p.configured ? "Configured" : "Unavailable"}</span><small className="line">{p.note || p.mode}</small></div>)}
         <p>ChatGPT and Claude API connections are separate from consumer-app chat histories. Exported histories can be imported in the History tab. Meta AI is currently import-only.</p>

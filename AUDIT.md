@@ -9,7 +9,7 @@ Method: every file was read before anything was changed. Changes are targeted pa
 |---|---|
 | `core/` (Render web service "Nova-") | Node 20+/Express API. Neon Postgres via `pg`. Single `index.js` with all routes. |
 | `core/src/scheduler.js` | 60-second tick: prepares tomorrow's content, publishes due jobs (`nova_publish_jobs`), per-platform slots. |
-| `core/src/platforms/` | Adapters. Only `facebook.js` is real (Page publishing, text + image, Page-token resolution). Instagram, TikTok, YouTube are stubs and report "not connected". |
+| `core/src/platforms/` | Facebook Page publishing and single-image Instagram Feed publishing are implemented; TikTok and YouTube remain stubs. |
 | `core/src/facebook-comments.js` | Comment Manager: backfill, 5-minute recent sync, threads, replies, AI drafts. |
 | `core/src/brain.js` | AI providers (Gemini, OpenAI, Anthropic), idea generation, optional Gemini image generation. |
 | `core/src/media.js` | Images stored in Postgres, one per queue item, signature-checked (PNG/JPEG/WebP). |
@@ -25,7 +25,7 @@ Confirmed by reading the code: API-key auth (required in production), WhatsApp w
 
 ## 3. Incomplete / not real yet
 
-Instagram, TikTok, YouTube publishing; any comment or inbox support outside Facebook/WhatsApp; WhatsApp auto-reply (inbound is stored, replies are manual); agent planning, memory management, tool use, research, background goals (see section 7); Facebook personal-profile posting (Meta removed this from the API in 2018: only Pages, groups and business surfaces are supported).
+TikTok and YouTube publishing; Instagram Reels, Stories, carousels, comments, DMs and any inbox support outside Facebook/WhatsApp; WhatsApp auto-reply (inbound is stored, replies are manual); agent planning, memory management, tool use, research, background goals (see section 7); Facebook personal-profile posting (Meta removed this from the API in 2018: only Pages, groups and business surfaces are supported).
 
 ## 4. Bugs and security findings
 
@@ -61,7 +61,7 @@ Still open (not fixed, by design or for lack of verification):
 | Platform | Publishing | Comments / inbox | Main blocker | Effort |
 |---|---|---|---|---|
 | Facebook Page | Working | Working (comments); Messenger not built | Page token lifetime; Meta app review for anything beyond your own Page | done / medium for Messenger |
-| Instagram | Official Graph API: needs a professional (business/creator) account linked to a Page; permissions include `instagram_content_publish`. Own-account use works at Standard access; other users' accounts need app review. Publishing is a create-container then publish flow. | Comments and messaging need additional permissions | Account type + permissions. I believe image posts need a public image URL, so images in Postgres would need a public media endpoint. Verify. | Medium (about 2-3 days) |
+| Instagram | Implemented single-image Feed publishing through Facebook Login with the linked Page token; checks Page-to-Instagram account mapping, creates a media container, waits for readiness, then publishes. | Live publishing still requires the connected account, correct permission access, a public HTTPS media URL, and any required Page Publishing Authorization. Reels/Stories/carousels/comments/DMs are out of scope. | Needs a real test post from the deployed ZIP. |
 | TikTok | Content Posting API. Direct Post needs the `video.publish` scope and an audit; until audited, everything posts as private. Upload mode puts a draft in the creator's inbox and the human finishes it. | Comment moderation is not in the normal API (per a third-party tool's docs; verify) | The audit expects a product for a wide audience, not a private tool. Upload-to-drafts is the realistic route. | High; drafts-only: medium |
 | YouTube | Data API `videos.insert` with OAuth. Default allocation is 100 uploads per day and 10,000 units for other calls; comment insert costs 50 units. More quota needs an audit. | Comment read/reply possible | Needs a video file (NOVA does not make videos yet), OAuth consent screen | Medium |
 | WhatsApp | Cloud API webhook + send are implemented. Free-form replies are allowed only within 24 hours of the contact's last message (templates otherwise). | Inbox storage works | Needs a Business account and number, Meta verification. Not tested live. | Low-medium to enable |
@@ -101,5 +101,9 @@ Render free instances sleep after idle time, and timers do not run while asleep.
 
 ## 9. Verification statement
 
-Run here: syntax check of every backend file; 62 unit tests pass (time zones, slot picking, status logic, retry limit, auth gate, idea validation, repetition detection, Facebook error classification, importers, comment policy, idea generation against a stubbed Gemini); the dashboard bundles with esbuild.
+Run here: syntax check of every backend file; 65 unit tests pass (8 database-backed tests skipped without `DATABASE_URL`) (time zones, slot picking, status logic, retry limit, auth gate, idea validation, repetition detection, Facebook error classification, importers, comment policy, idea generation against a stubbed Gemini); the dashboard bundles with esbuild.
 Not run here (no Postgres, Express or Meta/Google access in this environment): all SQL (migrations of new queries, scheduler, autopilot, log, quota, import), the real Express server, `vite build`, live Facebook/WhatsApp calls. 8 database tests were written and run in CI (`integration` job) against a temporary Postgres; they were never executed by me. Treat the SQL-heavy changes as untested until that CI job is green and you have tried them on the live site.
+
+
+## Instagram publishing implementation (v0.4 update)
+The ZIP now implements image-only Instagram Feed publishing using the linked Page token. A signed public media endpoint is exempted from the general API-key gate only so Meta can fetch an image; every request must carry a valid HMAC signature with a short expiry. The image is converted to a 1080×1080 JPEG copy via `sharp`; the original media bytes remain in Postgres for Facebook. The dashboard has a read-only Instagram account check. A real Meta publish has not been executed from this offline code environment.

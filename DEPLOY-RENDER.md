@@ -1,6 +1,6 @@
 # Deploying this update on Render
 
-No new paid services and no new secrets are needed.
+No new paid services are required. The Instagram adapter reuses the existing `FB_PAGE_TOKEN`; it does not require a separate Instagram token.
 
 ## 1. Environment variables (backend service "Nova-")
 
@@ -13,22 +13,26 @@ No new paid services and no new secrets are needed.
 | `GEMINI_IMAGE_ENABLED` | Leave unset unless you accept possible Google charges. |
 | `GEMINI_IMAGE_DAILY_LIMIT` | Optional, default 1. |
 | `ANTHROPIC_MODEL` | Only if you use Anthropic; default changed to `claude-haiku-5-5`. |
+| `INSTAGRAM_ENABLED` | Already set to `true` for this account. |
+| `INSTAGRAM_ACCOUNT_ID` | Already set to `17841462018191693`. |
+| `NOVA_PUBLIC_URL` | Optional. Render normally provides `RENDER_EXTERNAL_URL`; if Instagram cannot fetch media, set this to `https://nova-atgo.onrender.com`. |
+| `MEDIA_URL_SECRET` | Optional. Defaults to `NOVA_API_KEY`; set a separate random 32+ character value if desired. |
 
-Everything else (Facebook, Neon, Gemini, WhatsApp) is unchanged. Never paste secrets into chat, GitHub or the zip.
+Keep `FB_PAGE_TOKEN`, `FB_PAGE_ID`, and the existing Facebook settings exactly as they are. `FB_PAGE_TOKEN` is the intended variable name. Instagram uses that same Page token. Never paste secrets into chat, GitHub or the zip.
 
-## 2. Get the code in
+## 2. Deploy the code
 
-Upload the contents of this zip to the `Nova-` repository (same as before), commit to `main`. Render redeploys the backend (root `core/`) and the dashboard (root `dashboard/`). Delete `.github/workflows/unzip.yml` afterwards if you no longer upload zips.
-Database changes are additive (new tables are created on first use). The old data is not touched.
+Deploy the updated ZIP using your existing deployment workflow. This package does not modify GitHub. Render must install the new `sharp` dependency in the backend `core/` service. Database data is unchanged; the existing media table is reused.
 
 ## 3. Check it, in this order
 
 1. Open the dashboard and enter your API key. If it says 503, `NOVA_API_KEY` is missing on the backend.
-2. Generate an idea: it must look sane. Try twice.
-3. Open **Comments**: a **Comment autopilot** card appears, mode **off**.
-4. Set it to **Draft**, press **Run now**, and read what NOVA drafts or escalates. Do this for several days before considering **Auto**.
-5. Watch the **log** tab for `scheduled_post_attempt` and `comment_*` events.
-6. On GitHub open the **Actions** tab. `verify` must be green. The `integration` job tests the database code; if it is red, send me the log.
+2. Open **Connections** and press **Verify Instagram connection**. It should show `@nova_media_a`.
+3. Generate an idea: it must look sane. Try twice.
+4. Open **Comments**: a **Comment autopilot** card appears, mode **off**.
+5. Set it to **Draft**, press **Run now**, and read what NOVA drafts or escalates. Do this for several days before considering **Auto**.
+6. Watch the **log** tab for `scheduled_post_attempt` and `comment_*` events.
+7. Before enabling the Instagram schedule, create one test queue item, attach an image, approve it, and confirm it appears on `@nova_media_a`.
 
 ## 4. Emergency stop
 

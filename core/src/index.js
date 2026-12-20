@@ -11,7 +11,8 @@ import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectIte
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
-import { saveMedia } from "./media.js";
+import { saveMedia, getPublicInstagramMedia } from "./media.js";
+import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
@@ -43,6 +44,14 @@ async function publish(item) { return approveAndSchedule(item); }
 
 app.get("/", (req, res) => res.send("NOVA core is alive"));
 app.get("/health", (req, res) => res.json({ ok: true, service: "nova-core" }));
+app.get("/media/public/:itemId", route(async (req, res) => {
+  const { itemId } = req.params;
+  if (!verifyPublicMediaUrl(itemId, req.query.expires, req.query.signature)) return res.status(403).json({ error: "Invalid or expired media URL." });
+  const media = await getPublicInstagramMedia(itemId);
+  if (!media) return res.status(404).json({ error: "Post image not found." });
+  res.set({ "Content-Type": media.mimeType, "Content-Length": String(media.data.length), "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" });
+  res.send(media.data);
+}));
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
@@ -53,6 +62,7 @@ app.get("/api/platforms", route(async (req, res) => {
   res.json(details);
 }));
 app.post("/api/platforms/facebook/check", route(async (req, res) => res.json(await platforms.facebook.check())));
+app.post("/api/platforms/instagram/check", route(async (req, res) => res.json(await platforms.instagram.check())));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
 app.post("/api/resume", route(async (req, res) => { await logEvent("resumed"); res.json(await setState({ paused: false })); }));
 app.post("/api/auto-approve", route(async (req, res) => {
@@ -65,9 +75,13 @@ app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
   const selected = Array.isArray(req.body.platforms) ? req.body.platforms.filter((p) => platforms[p]?.enabled()) : Object.keys(platforms).filter((p) => platforms[p].enabled());
   const item = await queue.add({ ...idea, platforms: selected });
   await logEvent("idea_generated", { id: item.id, title: item.title });
-  if ((await getState()).autoApprove) {
+  const autoApprove = (await getState()).autoApprove;
+  const needsInstagramImage = selected.includes("instagram");
+  if (autoApprove && !needsInstagramImage) {
     await queue.update(item.id, { approved: true });
     await approveAndSchedule(item);
+  } else if (autoApprove && needsInstagramImage) {
+    await logEvent("instagram_image_required_before_auto_approval", { itemId: item.id });
   }
   res.json(await queue.get(item.id));
 }));
@@ -192,12 +206,13 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
       const targets = Object.keys(platforms).filter((name) => platforms[name].enabled());
       const item = await queue.add({ ...idea, platforms: targets });
       await logEvent("chat_tool_idea_generated", { id: item.id, title: item.title, platforms: targets });
-      const autoApproved = (await getState()).autoApprove;
+      const autoApproved = (await getState()).autoApprove && !targets.includes("instagram");
       if (autoApproved) {
         await queue.update(item.id, { approved: true });
         await approveAndSchedule(item);
       }
-      reply = `I created “${item.title}” and added it to your queue. ${targets.length ? `Available platforms: ${targets.join(", ")}.` : "No social publishing platforms are connected yet."} ${autoApproved ? "It was auto-approved and scheduled where possible." : "It is waiting for your approval."}`;
+      const imageRequired = targets.includes("instagram");
+      reply = `I created “${item.title}” and added it to your queue. ${targets.length ? `Available platforms: ${targets.join(", ")}.` : "No social publishing platforms are connected yet."} ${autoApproved ? "It was auto-approved and scheduled where possible." : imageRequired ? "Instagram needs an image, so it is waiting for you to attach one and approve the post." : "It is waiting for your approval."}`;
     }
   }
   if (!reply) {

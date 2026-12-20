@@ -108,16 +108,18 @@ async function prepareTomorrow() {
       if (!claimed.rowCount) continue;
       try {
         const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${tomorrow.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, await buildIdeaContext());
+        const needsManualInstagramImage = platform === "instagram" && process.env.GEMINI_IMAGE_ENABLED !== "true";
+        let autoApproved = !!state.autoApprove && !needsManualInstagramImage;
         const item = await queue.add({
           ...idea,
           platforms: [platform],
-          status: state.autoApprove ? "scheduled" : "pending",
-          approved: !!state.autoApprove,
+          status: autoApproved ? "scheduled" : "pending",
+          approved: autoApproved,
           generatedBy: "autonomous_scheduler",
           scheduledFor: tomorrow.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
           scheduleSlot: slotKey,
         });
-        if (platform === "facebook" && process.env.GEMINI_IMAGE_ENABLED === "true") {
+        if ((platform === "facebook" || platform === "instagram") && process.env.GEMINI_IMAGE_ENABLED === "true") {
           try {
             const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
             const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
@@ -130,12 +132,17 @@ async function prepareTomorrow() {
             await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
           }
         }
+        if (platform === "instagram" && !(await queue.get(item.id))?.media) {
+          // Never auto-publish an Instagram text-only item after image generation is unavailable or fails.
+          autoApproved = false;
+          await queue.update(item.id, { approved: false, status: "pending" });
+        }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
-          [slotKey, state.autoApprove ? "scheduled" : "awaiting_approval", item.id]
+          [slotKey, autoApproved ? "scheduled" : "awaiting_approval", item.id]
         );
-        if (state.autoApprove) await scheduleItem(item, platform, item.scheduledFor);
-        await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved: !!state.autoApprove });
+        if (autoApproved) await scheduleItem(item, platform, item.scheduledFor);
+        await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, needsManualImage: needsManualInstagramImage });
       } catch (error) {
         await query(
           "update nova_schedule_slots set status=case when item_id is null then 'failed' else 'needs_review' end,attempts=attempts+1,updated_at=now() where slot_key=$1",

@@ -28,9 +28,19 @@ This ZIP was assembled locally from the newer one-day-scheduler source archive a
 
 ## Checks run
 - All backend `.js` files passed `node --check`.
-- Three Node unit tests passed.
+- 65 Node unit tests passed; 8 database-backed tests were skipped because no `DATABASE_URL` was available.
 - Dashboard production build was not run: npm package installation could not reach `registry.npmjs.org` because of a DNS/network error in this environment.
 - No live Neon database, Render deployment, Meta webhook or real social account credentials were available for end-to-end tests.
 
 ## Not complete
 See `README.md` for unsupported and credential-gated features. This is a consolidated development build, not a claim that every part of NOVA's long-term vision is production-ready.
+
+
+## Instagram publishing update
+- Implemented single-image Instagram Feed publishing using the linked Instagram professional account and the existing Facebook Page token (`FB_PAGE_TOKEN`).
+- Added a read-only Instagram connection check that confirms the configured Instagram ID matches the account linked to `FB_PAGE_ID`.
+- Added expiring HMAC-signed public media URLs so Meta can fetch media without exposing NOVA's API key or opening the media API.
+- Added JPEG conversion and square 1080×1080 delivery for Instagram. The original stored media remains unchanged for Facebook.
+- Added safe scheduling behavior: Instagram posts without an image remain pending for manual image attachment and approval; a failed image-generation attempt cannot silently auto-publish a text-only post.
+- Added the `sharp` image-processing dependency.
+- Not included: Instagram Reels, Stories, carousels, DMs or comment automation.
