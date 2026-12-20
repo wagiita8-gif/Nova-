@@ -28,12 +28,13 @@ test("correct key passes; wrong or missing key gets 401", () => {
   const none = res(); gate(req(null), none, () => assert.fail("must not pass"));
   assert.equal(none.code, 401);
 });
-test("CORS preflight and the signed WhatsApp webhook bypass the key check", () => {
+test("CORS preflight and signed Meta webhooks bypass the key check", () => {
   const gate = createAuthGate({ env: { NOVA_API_KEY: KEY } });
   let n = 0;
   gate(req(null, "/api/queue", "1.1.1.1", "OPTIONS"), res(), () => n++);
   gate(req(null, "/webhooks/whatsapp"), res(), () => n++);
-  assert.equal(n, 2);
+  gate(req(null, "/webhooks/instagram"), res(), () => n++);
+  assert.equal(n, 3);
 });
 test("repeated wrong keys lock the IP out, then it recovers after the window", () => {
   let t = 0;

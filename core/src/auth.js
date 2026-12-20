@@ -8,12 +8,12 @@ export function bearerToken(req) {
   return m ? m[1].trim() : null;
 }
 
-const isExempt = (path) => path === "/" || path === "/health" || path.startsWith("/webhooks/whatsapp") || path.startsWith("/media/public/");
+const isExempt = (path) => path === "/" || path === "/health" || path.startsWith("/webhooks/whatsapp") || path.startsWith("/webhooks/instagram") || path.startsWith("/media/public/");
 
 /**
  * API-key gate that runs BEFORE body parsing.
  * Fails closed: with no NOVA_API_KEY every protected request is refused (503), unless NOVA_ALLOW_NO_AUTH=true (local development only).
- * The WhatsApp webhook is exempt here because it is authenticated by Meta's signature instead.
+ * Meta webhooks are exempt here because they are authenticated by their verification token and signature instead.
  * Repeated wrong keys from one IP are throttled.
  */
 export function createAuthGate({ env = process.env, now = () => Date.now(), maxFailures = 10, windowMs = 15 * 60 * 1000 } = {}) {

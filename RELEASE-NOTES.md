@@ -29,7 +29,7 @@ This ZIP was assembled locally from the newer one-day-scheduler source archive a
 ## Checks run
 - All backend `.js` files passed `node --check`.
 - 65 Node unit tests passed; 8 database-backed tests were skipped because no `DATABASE_URL` was available.
-- Dashboard production build was not run: npm package installation could not reach `registry.npmjs.org` because of a DNS/network error in this environment.
+- Dashboard production build was not run: the dashboard has no package lock and dependencies were not available in the offline build environment.
 - No live Neon database, Render deployment, Meta webhook or real social account credentials were available for end-to-end tests.
 
 ## Not complete
@@ -43,4 +43,9 @@ See `README.md` for unsupported and credential-gated features. This is a consoli
 - Added JPEG conversion and square 1080×1080 delivery for Instagram. The original stored media remains unchanged for Facebook.
 - Added safe scheduling behavior: Instagram posts without an image remain pending for manual image attachment and approval; a failed image-generation attempt cannot silently auto-publish a text-only post.
 - Added the `sharp` image-processing dependency.
-- Not included: Instagram Reels, Stories, carousels, DMs or comment automation.
+- Added Instagram comment sync for recent media, stored comment threads, and manual public replies.
+- Added signed Instagram webhook endpoint for live comment and DM events, plus webhook verification token handling.
+- Added Instagram inbox sync, message storage, and manual DM replies through the linked Page token.
+- Added Instagram comments to the Comments tab and Instagram conversations/replies to the unified Inbox.
+- Requires `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` for live webhook intake, Meta webhook subscriptions (`comments`, `messages`), and Meta-approved permissions/access.
+- Not included: Instagram Reels, Stories, carousels, or automatic DM/comment replies.

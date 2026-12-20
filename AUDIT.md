@@ -1,6 +1,6 @@
 # NOVA technical audit (v0.4)
 
-Scope: the `Nova--main_1.zip` snapshot (GitHub `wagiita8-gif/Nova-`, `main`), including the Facebook Comment Manager.
+Scope: the `Nova--main_1.zip` snapshot (GitHub `wagiita8-gif/Nova-`, `main`), including the Facebook Comment Manager and the Instagram engagement update.
 Method: every file was read before anything was changed. Changes are targeted patches; nothing was regenerated or removed.
 
 ## 1. Architecture
@@ -13,7 +13,7 @@ Method: every file was read before anything was changed. Changes are targeted pa
 | `core/src/facebook-comments.js` | Comment Manager: backfill, 5-minute recent sync, threads, replies, AI drafts. |
 | `core/src/brain.js` | AI providers (Gemini, OpenAI, Anthropic), idea generation, optional Gemini image generation. |
 | `core/src/media.js` | Images stored in Postgres, one per queue item, signature-checked (PNG/JPEG/WebP). |
-| `core/src/conversations.js`, `connectors/whatsapp*.js` | Conversation store, ChatGPT/Claude/generic import, WhatsApp webhook intake (signature-verified) and manual send. |
+| `core/src/conversations.js`, `connectors/whatsapp*.js`, `instagram-engagement.js` | Conversation store, imports, WhatsApp webhook/manual send, Instagram comment sync/replies, Instagram webhook intake, and Instagram inbox/manual send. |
 | `dashboard/` (Render static site "NOVA --1") | React/Vite. API key kept in `sessionStorage`. Tabs: queue, schedule, chat, conversations, comments, log. |
 
 Storage: queue items, state, schedule settings and the activity log are JSON in the `kv` table; jobs, slots, media, conversations and comments have real tables.
@@ -21,11 +21,11 @@ Storage: queue items, state, schedule settings and the activity log are JSON in 
 ## 2. What works (evidence)
 
 Confirmed by you in production: Facebook text and image publishing (4 posts, `ok: true`), Comment Manager sync, thread view and AI draft reply.
-Confirmed by reading the code: API-key auth (required in production), WhatsApp webhook signature check, Page-token resolution, row-locked queue edits, retry confirmation endpoint (`verifiedNotPublished`), timezone-aware scheduling, image signature validation, comment upserts are idempotent.
+Confirmed by reading the code: API-key auth (required in production), WhatsApp and Instagram webhook signature checks, Page-token resolution, row-locked queue edits, retry confirmation endpoint (`verifiedNotPublished`), timezone-aware scheduling, image signature validation, comment upserts are idempotent.
 
 ## 3. Incomplete / not real yet
 
-TikTok and YouTube publishing; Instagram Reels, Stories, carousels, comments, DMs and any inbox support outside Facebook/WhatsApp; WhatsApp auto-reply (inbound is stored, replies are manual); agent planning, memory management, tool use, research, background goals (see section 7); Facebook personal-profile posting (Meta removed this from the API in 2018: only Pages, groups and business surfaces are supported).
+TikTok and YouTube publishing; Instagram Reels, Stories and carousels; WhatsApp auto-reply (inbound is stored, replies are manual); agent planning, memory management, tool use, research, background goals (see section 7); Facebook personal-profile posting (Meta removed this from the API in 2018: only Pages, groups and business surfaces are supported).
 
 ## 4. Bugs and security findings
 
@@ -61,7 +61,7 @@ Still open (not fixed, by design or for lack of verification):
 | Platform | Publishing | Comments / inbox | Main blocker | Effort |
 |---|---|---|---|---|
 | Facebook Page | Working | Working (comments); Messenger not built | Page token lifetime; Meta app review for anything beyond your own Page | done / medium for Messenger |
-| Instagram | Implemented single-image Feed publishing through Facebook Login with the linked Page token; checks Page-to-Instagram account mapping, creates a media container, waits for readiness, then publishes. | Live publishing still requires the connected account, correct permission access, a public HTTPS media URL, and any required Page Publishing Authorization. Reels/Stories/carousels/comments/DMs are out of scope. | Needs a real test post from the deployed ZIP. |
+| Instagram | Implemented single-image Feed publishing through Facebook Login with the linked Page token; checks Page-to-Instagram account mapping, creates a media container, waits for readiness, then publishes. | Live publishing requires the connected account, correct permission access, a public HTTPS media URL, and any required Page Publishing Authorization. Recent comments/replies and inbox/manual DMs are implemented in code but still require Meta webhook setup, App Review/access eligibility and live tests. Reels/Stories/carousels remain out of scope. | Needs a real test post from the deployed ZIP. |
 | TikTok | Content Posting API. Direct Post needs the `video.publish` scope and an audit; until audited, everything posts as private. Upload mode puts a draft in the creator's inbox and the human finishes it. | Comment moderation is not in the normal API (per a third-party tool's docs; verify) | The audit expects a product for a wide audience, not a private tool. Upload-to-drafts is the realistic route. | High; drafts-only: medium |
 | YouTube | Data API `videos.insert` with OAuth. Default allocation is 100 uploads per day and 10,000 units for other calls; comment insert costs 50 units. More quota needs an audit. | Comment read/reply possible | Needs a video file (NOVA does not make videos yet), OAuth consent screen | Medium |
 | WhatsApp | Cloud API webhook + send are implemented. Free-form replies are allowed only within 24 hours of the contact's last message (templates otherwise). | Inbox storage works | Needs a Business account and number, Meta verification. Not tested live. | Low-medium to enable |
@@ -93,7 +93,7 @@ Render free instances sleep after idle time, and timers do not run while asleep.
 
 ## 8. Roadmap
 
-1. **Now (this release):** fixes above; comment autopilot (off by default); image quota and prompt button; tests and CI.
+1. **Now (this release):** fixes above; comment autopilot (off by default); Instagram single-image publishing, comments/replies, inbox/manual DMs; image quota and prompt button; tests and CI.
 2. **Next:** try Draft mode for a week; connect the dashboard to the Facebook token check; WhatsApp live test if you have a Business number.
 3. **Then:** tool registry + agent loop for NOVA chat (read-only tools first: queue, comments, history search; write tools behind confirmation); editable memory table.
 4. **Then:** Instagram publishing; TikTok upload-to-drafts.

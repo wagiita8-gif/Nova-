@@ -17,6 +17,7 @@ import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
 import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, draftFacebookCommentReply, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
+import { ensureInstagramEngagementSchema, syncInstagramComments, listInstagramComments, getInstagramCommentThread, replyToInstagramComment, ingestInstagramWebhook, sendInstagramMessage, syncInstagramConversations } from "./instagram-engagement.js";
 
 if (process.env.NODE_ENV === "production" && (!process.env.NOVA_API_KEY || process.env.NOVA_API_KEY.length < 32)) {
   throw new Error("A NOVA_API_KEY of at least 32 characters is required in production.");
@@ -228,6 +229,25 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
   res.json({ reply, conversationId: conversation.id });
 }));
 
+// Instagram webhooks: Meta verifies the callback token, then signs POST bodies with the app secret.
+app.get("/webhooks/instagram", (req, res) => {
+  const mode = req.query["hub.mode"];
+  const token = req.query["hub.verify_token"];
+  const challenge = req.query["hub.challenge"];
+  if (mode === "subscribe" && process.env.META_WEBHOOK_VERIFY_TOKEN && token === process.env.META_WEBHOOK_VERIFY_TOKEN && challenge) return res.status(200).send(String(challenge));
+  return res.sendStatus(403);
+});
+app.post("/webhooks/instagram", route(async (req, res) => {
+  const appSecret = process.env.META_APP_SECRET;
+  const signature = req.get("x-hub-signature-256") || "";
+  if (!appSecret) return res.status(503).json({ error: "META_APP_SECRET is required to verify Instagram webhooks." });
+  const expected = `sha256=${createHmac("sha256", appSecret).update(req.rawBody || Buffer.from(" ")).digest("hex")}`;
+  const a = Buffer.from(expected); const b = Buffer.from(signature);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return res.sendStatus(401);
+  await ingestInstagramWebhook(req.body);
+  res.sendStatus(200);
+}));
+
 // WhatsApp Business Cloud API webhook: public callback is verified by Meta's verify token.
 app.get("/webhooks/whatsapp", (req, res) => {
   const challenge = verifyWebhook(req.query["hub.mode"], req.query["hub.verify_token"], req.query["hub.challenge"]);
@@ -249,8 +269,13 @@ app.post("/webhooks/whatsapp", route(async (req, res) => {
 app.post("/api/conversations/:id/send", route(async (req, res) => {
   const conversation = await findConversation(req.params.id);
   if (!conversation) return res.status(404).json({ error: "Conversation not found" });
-  if (conversation.platform !== "whatsapp" || !conversation.external_id) return res.status(400).json({ error: "Sending is currently supported only for connected WhatsApp Business conversations" });
   const text = String(req.body.message || "");
+  if (conversation.platform === "instagram") {
+    const result = await sendInstagramMessage(conversation, text);
+    await logEvent("instagram_message_sent", { conversationId: conversation.id, providerMessageId: result.messageId });
+    return res.json(result);
+  }
+  if (conversation.platform !== "whatsapp" || !conversation.external_id) return res.status(400).json({ error: "Sending is supported only for connected Instagram or WhatsApp Business conversations." });
   const result = await sendWhatsAppText(conversation.external_id, text);
   const providerMessageId = result.messages?.[0]?.id || null;
   await addMessage(conversation.id, { role: "assistant", sender: "NOVA", content: text, externalId: providerMessageId, source: "whatsapp" });
@@ -265,6 +290,13 @@ app.post("/api/facebook/comments/autopilot/run", syncLimit, aiLimit, route(async
 app.get("/api/facebook/comments/automation", route(async (req, res) => res.json(await listAutomation())));
 app.post("/api/facebook/comments/automation/:id/approve", route(async (req, res) => res.json(await approveAutomation(req.params.id, req.body?.message))));
 app.post("/api/facebook/comments/automation/:id/dismiss", route(async (req, res) => res.json(await dismissAutomation(req.params.id))));
+
+// Instagram comments: recent-media sync, webhook ingestion, threaded replies.
+app.get("/api/instagram/comments", route(async (req, res) => res.json(await listInstagramComments({ search: req.query.search, limit: req.query.limit }))));
+app.post("/api/instagram/inbox/sync", syncLimit, route(async (req, res) => { const result = await syncInstagramConversations({ limit: req.body.limit || 30 }); await logEvent("instagram_inbox_synced", result); res.json(result); }));
+app.post("/api/instagram/comments/sync", syncLimit, route(async (req, res) => { const result = await syncInstagramComments({ mediaLimit: req.body.mediaLimit || 12 }); await logEvent("instagram_comments_synced", result); res.json(result); }));
+app.get("/api/instagram/comments/:id/thread", route(async (req, res) => { const result = await getInstagramCommentThread(req.params.id); if (!result) return res.status(404).json({ error: "Instagram comment not found. Sync comments first or wait for a webhook." }); res.json(result); }));
+app.post("/api/instagram/comments/:id/reply", route(async (req, res) => { const result = await replyToInstagramComment(req.params.id, req.body.message); await logEvent("instagram_comment_replied", { commentId: req.params.id, replyId: result.id }); res.json(result); }));
 
 // Facebook Page comment manager: historical backfill, live sync, threaded replies.
 app.get("/api/facebook/comments", route(async (req, res) => res.json(await listFacebookComments({ search: req.query.search, limit: req.query.limit }))));
@@ -300,7 +332,7 @@ app.use((err, req, res, next) => {
 const port = process.env.PORT || 3001;
 app.listen(port, async () => {
   console.log(`NOVA core running on port ${port}`);
-  try { await ensureConversationSchema(); await ensureSchedulerSchema(); await ensureFacebookCommentsSchema(); }
+  try { await ensureConversationSchema(); await ensureSchedulerSchema(); await ensureFacebookCommentsSchema(); await ensureInstagramEngagementSchema(); }
   catch (error) { console.error("NOVA schema initialization failed:", error.message); }
   startScheduler();
   // Keep recent posts and previously imported comment threads fresh while the service is awake.

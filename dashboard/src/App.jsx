@@ -47,6 +47,11 @@ export default function App() {
   const [fbBusy, setFbBusy] = useState(false);
   const [autopilot, setAutopilot] = useState(null);
   const [automation, setAutomation] = useState([]);
+  const [igComments, setIgComments] = useState([]);
+  const [igSelectedComment, setIgSelectedComment] = useState("");
+  const [igThread, setIgThread] = useState(null);
+  const [igReply, setIgReply] = useState("");
+  const [igBusy, setIgBusy] = useState(false);
 
   const refresh = async () => {
     try {
@@ -66,12 +71,17 @@ export default function App() {
   useEffect(() => { refresh(); const t = setInterval(refresh, 10000); return () => clearInterval(t); }, []);
   useEffect(() => {
     if (!selectedConversation) { setMessages([]); return; }
-    call(`/api/conversations/${selectedConversation}/messages`).then(setMessages).catch((e) => setNotice(e.message));
-  }, [selectedConversation]);
+    const loadSelectedMessages = () => call(`/api/conversations/${selectedConversation}/messages`).then(setMessages).catch((e) => setNotice(e.message));
+    loadSelectedMessages();
+    if (tab !== "inbox") return;
+    const timer = setInterval(loadSelectedMessages, 10000);
+    return () => clearInterval(timer);
+  }, [selectedConversation, tab]);
   useEffect(() => {
     if (tab !== "comments") return;
     loadFacebookComments();
-    const timer = setInterval(loadFacebookComments, 30000);
+    loadInstagramComments();
+    const timer = setInterval(() => { loadFacebookComments(); loadInstagramComments(); }, 30000);
     return () => clearInterval(timer);
   }, [tab, fbCommentSearch]);
   useEffect(() => {
@@ -90,6 +100,40 @@ export default function App() {
       setFbComments(rows); setFbCommentStatus(syncStatus); setAutopilot(autopilotOverview); setAutomation(automationRows);
       if (fbSelectedComment && !rows.some((row) => row.comment_id === fbSelectedComment)) setFbSelectedComment("");
     } catch (e) { setNotice(e.message); }
+  };
+
+  const loadInstagramComments = async () => {
+    try {
+      const rows = await call("/api/instagram/comments?limit=300");
+      setIgComments(rows);
+      if (igSelectedComment && !rows.some((row) => row.comment_id === igSelectedComment)) setIgSelectedComment("");
+    } catch (e) { setNotice(e.message); }
+  };
+
+  const syncInstagramComments = async () => {
+    setIgBusy(true); setNotice("");
+    try {
+      const result = await call("/api/instagram/comments/sync", "POST", { mediaLimit: 12 });
+      setNotice(`Instagram checked ${result.mediaChecked} recent posts and stored ${result.importedComments} comments/replies.`);
+      await loadInstagramComments();
+    } catch (e) { setNotice(e.message); }
+    finally { setIgBusy(false); }
+  };
+
+  const openInstagramThread = async (commentId) => {
+    setIgSelectedComment(commentId); setIgThread(null);
+    try { setIgThread(await call(`/api/instagram/comments/${encodeURIComponent(commentId)}/thread`)); }
+    catch (e) { setNotice(e.message); }
+  };
+
+  const sendInstagramReply = async () => {
+    if (!igSelectedComment || !igReply.trim()) return;
+    setIgBusy(true);
+    try {
+      await call(`/api/instagram/comments/${encodeURIComponent(igSelectedComment)}/reply`, "POST", { message: igReply });
+      setIgReply(""); setNotice("Instagram confirmed the comment reply."); await loadInstagramComments(); await openInstagramThread(igSelectedComment);
+    } catch (e) { setNotice(e.message); }
+    finally { setIgBusy(false); }
   };
 
   const syncFacebookComments = async (mode = "recent") => {
@@ -326,14 +370,20 @@ export default function App() {
       </section>}
 
       {tab === "inbox" && <section className="two-col">
-        <div><h2>Unified inbox</h2>{inbox.map((c) => <button className={`conversation ${selectedConversation === c.id ? "selected" : ""}`} key={c.id} onClick={() => setSelectedConversation(c.id)}><b>{c.contact_name || c.title}</b><small>{c.platform} · {c.last_message || "No messages"}</small></button>)}{!inbox.length && <p>No connected human conversations yet. Connect an approved messaging integration to receive messages.</p>}</div>
+        <div><div className="row spread"><h2>Unified inbox</h2><button onClick={async () => { try { const r = await call("/api/instagram/inbox/sync", "POST", { limit: 30 }); setNotice(`Instagram synced ${r.conversations} conversations and ${r.importedMessages} messages.`); await refresh(); } catch (e) { setNotice(e.message); } }}>Sync Instagram inbox</button></div>{inbox.map((c) => <button className={`conversation ${selectedConversation === c.id ? "selected" : ""}`} key={c.id} onClick={() => setSelectedConversation(c.id)}><b>{c.contact_name || c.title}</b><small>{c.platform} · {c.last_message || "No messages"}</small></button>)}{!inbox.length && <p>No connected human conversations yet. Connect an approved messaging integration to receive messages.</p>}</div>
         <div><h3>{selected?.contact_name || selected?.title || "Select a conversation"}</h3>{messages.map((m) => <div className={`bubble ${m.role === "assistant" ? "nova" : "you"}`} key={m.id}><small>{m.sender || m.role} · {new Date(m.created_at).toLocaleString()}</small><div>{m.content}</div></div>)}
-          {selected?.platform === "whatsapp" && <div className="row"><input value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="Reply via WhatsApp Business…" /><button onClick={sendReply}>Send</button></div>}
-          {selected && selected.platform !== "whatsapp" && <small>Read-only until a supported sending integration is configured.</small>}
+          {selected && ["whatsapp", "instagram"].includes(selected.platform) && <div className="row"><input value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder={selected.platform === "instagram" ? "Reply via Instagram…" : "Reply via WhatsApp Business…"} /><button onClick={sendReply}>Send</button></div>}
+          {selected && !["whatsapp", "instagram"].includes(selected.platform) && <small>Read-only until a supported sending integration is configured.</small>}
         </div>
       </section>}
 
       {tab === "comments" && <section>
+        <div className="row spread"><div><h2>Instagram Comment Manager</h2><p>Recent post comments, threaded replies and live webhook updates.</p></div><button onClick={syncInstagramComments} disabled={igBusy}>{igBusy ? "Syncing…" : "Sync Instagram comments"}</button></div>
+        <div className="two-col comment-layout">
+          <div><h3>Instagram comments</h3>{igComments.filter((comment) => !comment.parent_comment_id).map((comment) => <button className={`conversation ${igSelectedComment === comment.comment_id ? "selected" : ""}`} key={comment.comment_id} onClick={() => openInstagramThread(comment.comment_id)}><b>{comment.username || "Instagram user"}</b><small>{comment.message || "(No text)"}</small>{comment.media_caption && <small className="line">On post: {comment.media_caption}</small>}<small>{comment.timestamp ? new Date(comment.timestamp).toLocaleString() : "Date unavailable"}</small></button>)}{!igComments.some((comment) => !comment.parent_comment_id) && <p>No Instagram comments stored yet. Sync recent posts or configure the Instagram comments webhook.</p>}</div>
+          <div><h3>Instagram thread</h3>{igThread ? <><div className="comment-thread">{igThread.thread.map((comment) => <div className={`comment-message ${comment.parent_comment_id ? "reply" : "root"}`} key={comment.comment_id}><b>{comment.username || "Instagram user"}</b><p>{comment.message}</p><small>{comment.timestamp ? new Date(comment.timestamp).toLocaleString() : ""}</small></div>)}</div><div className="row"><input value={igReply} onChange={(e) => setIgReply(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendInstagramReply()} placeholder="Write a public Instagram reply…"/><button disabled={igBusy || !igReply.trim()} onClick={sendInstagramReply}>Send reply</button></div></> : <p>Select an Instagram comment to view its thread and reply.</p>}</div>
+        </div>
+        <hr />
         <div className="row spread"><div><h2>Facebook Comment Manager</h2><p>Historical comments, new comments and replies from existing threads.</p></div><button onClick={() => syncFacebookComments("recent")} disabled={fbBusy}>{fbBusy ? "Syncing…" : "Sync latest activity"}</button></div>
         <div className="card">
           <b>Comment archive</b>
