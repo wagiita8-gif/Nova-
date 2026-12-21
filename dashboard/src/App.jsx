@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Composer, EditPost } from "./Composer.jsx";
+import { Studio } from "./Studio.jsx";
 
 const API = import.meta.env.VITE_API || "http://localhost:3001";
 const call = async (path, method = "GET", body) => {
@@ -328,10 +329,11 @@ export default function App() {
       </label>
 
       <nav>
-        {["queue", "compose", "schedule", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+        {["queue", "compose", "studio", "schedule", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
       {tab === "compose" && <section><Composer call={call} setNotice={setNotice} onCreated={refresh} /></section>}
+      {tab === "studio" && <Studio call={call} setNotice={setNotice} />
 
       {tab === "queue" && <section>
         <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>

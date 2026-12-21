@@ -56,3 +56,30 @@ See `README.md` for unsupported and credential-gated features. This is a consoli
 - Added Instagram comments to the Comments tab and Instagram conversations/replies to the unified Inbox.
 - Requires `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` for live webhook intake, Meta webhook subscriptions (`comments`, `messages`), and Meta-approved permissions/access.
 - Not included: Instagram Reels, Stories, carousels, or automatic DM/comment replies.
+
+# NOVA v0.6 — Creative Studio + Companion foundation
+
+## Added
+- Creative Studio dashboard tab.
+- Persistent projects: recurring series, campaigns and one-off productions.
+- Project brief: premise, tone, audience, visual identity and production notes.
+- Character bible: appearance, voice, personality and relationships.
+- Episode planner: synopsis, workflow status and target platform.
+- API-key-protected CRUD routes under `/api/studio/projects`.
+- Transaction-locked writes to the existing PostgreSQL `kv` store using key `nova_studio_projects`; no SQL migration or new environment variables.
+- `companion-android/`: native Android starter with explicit notification-listener permission, local notification preview and on-demand Android TextToSpeech.
+
+## Verification
+- All backend source files passed `node --check`.
+- Backend test suite: 107 tests total; 96 passed, 0 failed, 11 skipped because `DATABASE_URL` was not configured.
+- Dashboard production build not run because React/Vite dependencies are not installed in this environment.
+- Android APK not built because Android SDK/Gradle are not installed in this environment.
+- No live Neon database, Meta account, Render service or external AI provider was accessed.
+
+## Not yet implemented
+- Verified free AI image/video-generation provider integration.
+- Genuine AI moving-footage generation, voiceover generation and automated video rendering pipeline.
+- Android floating overlay, wake phrase, cloud chat, voice commands, reply sending, reminders and device automation.
+- The Android Companion source is not an APK and requires Android Studio to build.
+
+No GitHub or Render changes were made.

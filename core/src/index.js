@@ -15,6 +15,7 @@ import { saveMedia, getPublicInstagramMedia, copyMedia, deleteMedia } from "./me
 import { createComposer } from "./composer.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
+import { listStudioProjects, createStudioProject, updateStudioProject, deleteStudioProject } from "./studio.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
 import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, draftFacebookCommentReply, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
@@ -55,6 +56,15 @@ app.get("/media/public/:itemId", route(async (req, res) => {
   res.set({ "Content-Type": media.mimeType, "Content-Length": String(media.data.length), "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" });
   res.send(media.data);
 }));
+app.get("/api/studio/projects", route(async (req, res) => res.json(await listStudioProjects())));
+app.post("/api/studio/projects", route(async (req, res) => res.status(201).json(await createStudioProject(req.body))));
+app.patch("/api/studio/projects/:id", route(async (req, res) => res.json(await updateStudioProject(req.params.id, req.body || {}))));
+app.delete("/api/studio/projects/:id", route(async (req, res) => {
+  const deleted = await deleteStudioProject(req.params.id);
+  if (!deleted) return res.status(404).json({ error: "Studio project not found." });
+  res.json({ ok: true });
+}));
+
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
