@@ -333,7 +333,7 @@ export default function App() {
       </nav>
 
       {tab === "compose" && <section><Composer call={call} setNotice={setNotice} onCreated={refresh} /></section>}
-      {tab === "studio" && <Studio call={call} setNotice={setNotice} />
+     {tab === "studio" && <Studio call={call} setNotice={setNotice} />}
 
       {tab === "queue" && <section>
         <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>
