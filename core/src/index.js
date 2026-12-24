@@ -13,9 +13,16 @@ import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/w
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia, getPublicInstagramMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
+import { query as dbQuery, load as kvLoad, save as kvSave } from "./store.js";
+import { saveMedia as saveMediaForStudio, reserveDailyImage } from "./media.js";
+import { createLibrary } from "./studio/library.js";
+import { createStoryStore } from "./studio/story-store.js";
+import { createStoryAI } from "./studio/story-ai.js";
+import { createImageService } from "./studio/images.js";
+import { createProviderRegistry } from "./studio/providers.js";
+import { registerStudioRoutes } from "./studio/routes.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
-import { listStudioProjects, createStudioProject, updateStudioProject, deleteStudioProject } from "./studio.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
 import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, draftFacebookCommentReply, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
@@ -56,15 +63,6 @@ app.get("/media/public/:itemId", route(async (req, res) => {
   res.set({ "Content-Type": media.mimeType, "Content-Length": String(media.data.length), "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" });
   res.send(media.data);
 }));
-app.get("/api/studio/projects", route(async (req, res) => res.json(await listStudioProjects())));
-app.post("/api/studio/projects", route(async (req, res) => res.status(201).json(await createStudioProject(req.body))));
-app.patch("/api/studio/projects/:id", route(async (req, res) => res.json(await updateStudioProject(req.params.id, req.body || {}))));
-app.delete("/api/studio/projects/:id", route(async (req, res) => {
-  const deleted = await deleteStudioProject(req.params.id);
-  if (!deleted) return res.status(404).json({ error: "Studio project not found." });
-  res.json({ ok: true });
-}));
-
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
@@ -98,8 +96,16 @@ app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
   }
   res.json(await queue.get(item.id));
 }));
+const studioDb = { query: dbQuery };
+const studioLibrary = createLibrary({ db: studioDb, saveMedia: saveMediaForStudio });
+const studioStory = createStoryStore({ db: studioDb });
+const studioProviders = createProviderRegistry();
+const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
+const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
+registerStudioRoutes(app, { route, aiLimit, syncLimit, library: studioLibrary, story: studioStory, storyAI: studioStoryAI, images: studioImages, providers: studioProviders, kv: { load: kvLoad, save: kvSave }, logEvent });
+
 const composer = createComposer({
-  queue, platforms, logEvent,
+  queue, platforms, logEvent, library: studioLibrary,
   scheduler: { approveAndSchedule, rejectItem, getScheduleSettings, getJobsForItem },
   media: { saveMedia, copyMedia, deleteMedia },
 });

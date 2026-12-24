@@ -159,20 +159,6 @@ See `AUDIT.md` for the technical audit and roadmap, and `DEPLOY-RENDER.md` for d
 
 See `COMPOSER.md` for the multi-platform composer (independent content, media and schedule per platform).
 
-## NOVA v0.6 — Creative Studio + Companion foundation
+## Studio
 
-This release introduces a persistent Creative Studio for planning series, campaigns, recurring characters and episodes, plus a separate native Android Companion starter project.
-
-### Included
-- Creative Studio dashboard tab and API-key-protected project CRUD.
-- Character bible fields (appearance, voice, personality and relationships) and episode planning.
-- Studio data stored in the existing PostgreSQL `kv` table; no SQL migration or new environment variables.
-- `companion-android/`: Android Studio source for opt-in local notification previews and on-demand text-to-speech.
-
-### Explicitly not included yet
-- No AI image or genuine AI-video provider is configured. No consumer web account is scraped or automated, and no paid fallback exists.
-- The Studio is currently a planning/continuity workspace, not an automated media-generation pipeline.
-- The Android Companion is source code, not a built APK. Floating overlay, wake phrase, voice chat, reply sending, reminders and device actions are future work.
-- Notification previews are stored locally on-device by the Android starter and are not sent to the NOVA server.
-
-The release notes list exactly which checks were run and which were unavailable.
+See `STUDIO.md` for the creative studio (characters, series, graphics, AI images, library, FFmpeg self-test).

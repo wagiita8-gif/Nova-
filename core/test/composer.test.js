@@ -6,7 +6,7 @@ const NOW = new Date("2026-12-16T09:00:00Z");
 const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(40, 7)]).toString("base64");
 const upload = (altText) => ({ upload: { mimeType: "image/png", data: PNG, ...(altText ? { altText } : {}) } });
 
-function setup({ connected = ["facebook", "instagram"], recurring = ["facebook", "instagram"], failApprove = [], failSave = false } = {}) {
+function setup({ connected = ["facebook", "instagram"], recurring = ["facebook", "instagram"], failApprove = [], failSave = false, library = null } = {}) {
   const items = new Map(); let n = 0;
   const queue = {
     items,
@@ -35,7 +35,7 @@ function setup({ connected = ["facebook", "instagram"], recurring = ["facebook",
   };
   const platforms = Object.fromEntries(["facebook", "instagram"].map((p) => [p, { enabled: () => connected.includes(p) }]));
   const events = [];
-  const composer = createComposer({ queue, platforms, scheduler, media, logEvent: async (t, d) => events.push([t, d]), now: () => NOW, newId: () => "group-1" });
+  const composer = createComposer({ queue, platforms, scheduler, media, library, logEvent: async (t, d) => events.push([t, d]), now: () => NOW, newId: () => "group-1" });
   return { composer, queue, scheduler, media, calls, jobs, events };
 }
 
@@ -190,4 +190,65 @@ test("rules endpoint reports connection state, limits and that video is not supp
   assert.equal(r.platforms.instagram.recurringSchedule, true);
   assert.equal(r.platforms.instagram.maxCaption, 2200);
   assert.equal(r.video.supported, false);
+});
+
+
+// ---------- images from the studio library ----------
+function fakeLibrary(assets) {
+  const copied = [];
+  return {
+    copied,
+    async getForComposer(id) { return assets[id] || null; },
+    store: null, // set by a test to mirror what the real library does: it stores the image through saveMedia
+    async copyToItem(assetId, itemId, { platform }) { copied.push({ assetId, itemId, platform }); this.store?.set(itemId, { mimeType: "image/png", altText: assets[assetId].title }); return { type: "image", mimeType: "image/png", altText: assets[assetId].title, assetId, method: assets[assetId].method, license: assets[assetId].license }; },
+  };
+}
+const asset = (over = {}) => ({ id: "a1", kind: "image", status: "approved", method: "template_graphic", license: "nova-original", title: "Poster", ...over });
+
+test("a library image can be used on both platforms, copied separately to each independent post", async () => {
+  const lib = fakeLibrary({ a1: asset() });
+  const { composer, queue } = setup({ library: lib });
+  const r = await composer.createPosts({ targets: [
+    { platform: "facebook", caption: "Facebook caption B", media: { assetId: "a1" }, schedule: { mode: "at", localAt: "2026-12-18T07:30" }, approve: true },
+    { platform: "instagram", caption: "Instagram caption A", media: { assetId: "a1" }, schedule: { mode: "at", localAt: "2026-12-17T20:00" }, approve: true },
+  ] });
+  assert.deepEqual(lib.copied.map((c) => [c.platform, c.itemId]), [["facebook", r.items[0].id], ["instagram", r.items[1].id]]);
+  const fb = await queue.get(r.items[0].id);
+  assert.equal(fb.media.assetId, "a1"); assert.equal(fb.media.method, "template_graphic");
+  assert.notEqual(fb.caption, (await queue.get(r.items[1].id)).caption);
+});
+test("a library image can also be shared with another platform through sameAs", async () => {
+  const lib = fakeLibrary({ a1: asset() });
+  const { composer, calls, media } = setup({ library: lib });
+  lib.store = media.store;
+  const r = await composer.createPosts({ targets: [
+    { platform: "facebook", caption: "Same words", media: { assetId: "a1" }, approve: false },
+    { platform: "instagram", caption: "Same words", media: { sameAs: 0 }, approve: false },
+  ] });
+  assert.equal(lib.copied.length, 1); assert.equal(calls.copy.length, 1);
+  assert.equal(r.items[1].hasMedia, true);
+});
+test("library images must be approved, exist, be images and (when scheduling) have a known licence", async () => {
+  const lib = fakeLibrary({ draft: asset({ id: "draft", status: "draft" }), nolic: asset({ id: "nolic", license: "unknown", method: "uploaded" }), vid: asset({ id: "vid", kind: "video" }) });
+  const { composer, queue } = setup({ library: lib });
+  const attempt = (assetId, approve = true) => composer.createPosts({ targets: [{ platform: "facebook", caption: "hello there", media: { assetId }, schedule: { mode: "at", localAt: "2026-12-17T10:00" }, approve }] });
+  await assert.rejects(() => attempt("draft"), (e) => /Approve "Poster" in the library/.test(e.details[0].errors.join()));
+  await assert.rejects(() => attempt("missing"), (e) => /not found/.test(e.details[0].errors.join()));
+  await assert.rejects(() => attempt("vid"), (e) => /Only images/.test(e.details[0].errors.join()));
+  await assert.rejects(() => attempt("nolic"), (e) => /no recorded licence/.test(e.details[0].errors.join()));
+  assert.equal((await attempt("nolic", false)).items.length, 1, "saving for review is allowed while the licence is unknown");
+  assert.equal(queue.items.size, 1);
+});
+test("text may not claim more than the way the image was made supports", async () => {
+  const lib = fakeLibrary({ a1: asset(), ai: asset({ id: "ai", method: "ai_image" }) });
+  const { composer } = setup({ library: lib });
+  const t = (caption, assetId) => composer.createPosts({ targets: [{ platform: "facebook", caption, media: { assetId }, approve: false }] });
+  await assert.rejects(() => t("Our AI-generated image of Mars", "a1"), (e) => /AI-generated/.test(e.details[0].errors.join()));
+  await assert.rejects(() => t("Watch this AI-generated video!", "ai"), (e) => /AI-generated footage/.test(e.details[0].errors.join()));
+  assert.equal((await t("Our AI-generated image of Mars", "ai")).items.length, 1);
+});
+test("without a library, a library image is refused clearly", async () => {
+  const { composer } = setup();
+  await assert.rejects(() => composer.createPosts({ targets: [{ platform: "facebook", caption: "hi there", media: { assetId: "a1" } }] }), (e) => /library is not available/.test(e.details[0].errors.join()));
+  assert.equal((await composer.rules()).library, false);
 });

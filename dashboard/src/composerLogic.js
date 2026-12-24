@@ -14,13 +14,15 @@ export async function buildTargets({ chosen, sharedMode, shared, custom, plans, 
   const targets = [];
   let firstUpload = -1;
   for (const [index, platform] of chosen.entries()) {
-    const content = sharedMode ? shared : custom[platform] || { caption: "", hashtags: "", file: null, altText: "" };
+    const content = sharedMode ? shared : custom[platform] || { caption: "", hashtags: "", file: null, altText: "", assetId: "" };
     const plan = plans[platform] || { scheduleMode: "slot", localAt: "", approve: true };
     const target = {
       platform, caption: content.caption, hashtags: content.hashtags, approve: plan.approve,
       schedule: plan.scheduleMode === "at" ? { mode: "at", localAt: plan.localAt } : { mode: "slot" },
     };
-    if (content.file) {
+    if (content.assetId) {
+      target.media = { assetId: content.assetId }; // an approved image from the studio library
+    } else if (content.file) {
       if (sharedMode && firstUpload >= 0) target.media = { sameAs: firstUpload };
       else {
         target.media = { upload: { mimeType: content.file.type, data: await readBase64(content.file), altText: content.altText || undefined } };

@@ -38,3 +38,13 @@ test("a missing custom panel falls back to empty content instead of crashing", a
   const t = await buildTargets({ chosen: ["facebook"], sharedMode: false, shared: {}, custom: {}, plans: {}, readBase64: read });
   assert.equal(t[0].caption, ""); assert.deepEqual(t[0].schedule, { mode: "slot" }); assert.equal(t[0].approve, true);
 });
+
+test("a library image is sent by id (no upload) and works with different content per platform", async () => {
+  const shared = { caption: "Same", hashtags: "", file: file("ignored.png"), assetId: "asset-1", altText: "" };
+  const t = await buildTargets({ chosen: ["facebook", "instagram"], sharedMode: true, shared, custom: {}, plans, readBase64: read });
+  assert.deepEqual(t.map((x) => x.media), [{ assetId: "asset-1" }, { assetId: "asset-1" }]);
+  const custom = { facebook: { caption: "B", hashtags: "", file: null, assetId: "poster-9" }, instagram: { caption: "A", hashtags: "", file: file("reel.png"), assetId: "" } };
+  const c = await buildTargets({ chosen: ["facebook", "instagram"], sharedMode: false, shared: {}, custom, plans, readBase64: read });
+  assert.deepEqual(c[0].media, { assetId: "poster-9" });
+  assert.equal(c[1].media.upload.data, "b64:reel.png");
+});

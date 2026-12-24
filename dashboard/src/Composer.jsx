@@ -5,7 +5,7 @@ const ORDER = ["facebook", "instagram"];
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 
-const blankContent = () => ({ caption: "", hashtags: "", file: null, altText: "" });
+const blankContent = () => ({ caption: "", hashtags: "", file: null, altText: "", assetId: "", assetTitle: "" });
 const blankPlan = () => ({ scheduleMode: "slot", localAt: "", approve: true });
 
 const readBase64 = (file) => new Promise((resolve, reject) => {
@@ -15,7 +15,21 @@ const readBase64 = (file) => new Promise((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-function ContentEditor({ title, content, onChange, limits, setNotice }) {
+function LibraryPicker({ call, onPick }) {
+  const [open, setOpen] = useState(false);
+  const [assets, setAssets] = useState(null);
+  useEffect(() => { if (open && !assets) call("/api/studio/assets?status=approved&limit=40").then(setAssets).catch(() => setAssets([])); }, [open]);
+  return (
+    <div>
+      <button className="link" onClick={() => setOpen(!open)}>{open ? "Hide library" : "…or choose an approved image from the library"}</button>
+      {open && !assets && <small className="line">Loading…</small>}
+      {open && assets && !assets.length && <small className="line">No approved images yet. Create or upload one in Studio, then approve it.</small>}
+      {open && assets && assets.length > 0 && <div className="grid">{assets.map((a) => <button key={a.id} className="card asset" onClick={() => { onPick(a); setOpen(false); }}>{a.thumb && <img src={a.thumb} alt={a.title || "image"} />}<small className="line">{a.title || "Untitled"} · {a.method.replace("_", " ")}</small></button>)}</div>}
+    </div>
+  );
+}
+
+function ContentEditor({ title, content, onChange, limits, setNotice, call }) {
   const tags = parseTags(content.hashtags);
   return (
     <div className="compose-panel">
@@ -29,9 +43,11 @@ function ContentEditor({ title, content, onChange, limits, setNotice }) {
           if (!file) return onChange({ ...content, file: null });
           if (!IMAGE_TYPES.includes(file.type)) { setNotice("Use a PNG, JPEG or WebP image."); e.target.value = ""; return; }
           if (file.size > MAX_IMAGE_BYTES) { setNotice("That image is larger than 8 MB."); e.target.value = ""; return; }
-          onChange({ ...content, file });
+          onChange({ ...content, file, assetId: "", assetTitle: "" });
         }} />
       </label>
+      {call && <LibraryPicker call={call} onPick={(a) => onChange({ ...content, assetId: a.id, assetTitle: a.title || "library image", file: null })} />}
+      {content.assetId && <small className="line">Library image: {content.assetTitle} <button className="link" onClick={() => onChange({ ...content, assetId: "", assetTitle: "" })}>remove</button></small>}
       {content.file && <input value={content.altText} onChange={(e) => onChange({ ...content, altText: e.target.value })} placeholder="Describe the image (alt text, optional)" />}
       {content.file && <small className="line">Attached: {content.file.name} <button className="link" onClick={() => onChange({ ...content, file: null })}>remove</button></small>}
     </div>
@@ -108,10 +124,10 @@ export function ComposerForm({ rules, call, setNotice, onCreated, initialSelecte
       {!connected.length && <p className="notice-line">No publishing platform is connected yet.</p>}
       {chosen.length > 1 && <label className="row"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} /> Same content on every platform</label>}
       {chosen.length > 0 && (sharedMode
-        ? <ContentEditor title={chosen.length > 1 ? "Content for all platforms" : "Content"} content={shared} onChange={setShared} limits={limits(chosen)} setNotice={setNotice} />
-        : chosen.map((p) => <ContentEditor key={p} title={`${rules.platforms[p].label} content`} content={custom[p] || blankContent()} onChange={(c) => setCustom((s) => ({ ...s, [p]: c }))} limits={limits([p])} setNotice={setNotice} />))}
+        ? <ContentEditor title={chosen.length > 1 ? "Content for all platforms" : "Content"} content={shared} onChange={setShared} limits={limits(chosen)} setNotice={setNotice} call={call} />
+        : chosen.map((p) => <ContentEditor key={p} title={`${rules.platforms[p].label} content`} content={custom[p] || blankContent()} onChange={(c) => setCustom((s) => ({ ...s, [p]: c }))} limits={limits([p])} setNotice={setNotice} call={call} />))}
       {chosen.map((p) => <PlanEditor key={p} platform={p} rules={rules} plan={plans[p] || blankPlan()} onChange={(pl) => setPlans((s) => ({ ...s, [p]: pl }))} />)}
-      {chosen.includes("instagram") && !contentFor("instagram").file && <p className="notice-line">Instagram needs an image.</p>}
+      {chosen.includes("instagram") && !contentFor("instagram").file && !contentFor("instagram").assetId && <p className="notice-line">Instagram needs an image.</p>}
       <p><small>Video and Reels are not supported yet.</small></p>
       <button className="go" disabled={busy || !chosen.length} onClick={submit}>{busy ? "Creating…" : `Create ${chosen.length > 1 ? "posts" : "post"}`}</button>
       {problems.length > 0 && <div className="card problems"><b>Nothing was created. Please fix:</b>{problems.map((p, i) => <div key={i}><b>{p.platform}</b><ul>{p.errors.map((e, n) => <li key={n}>{e}</li>)}</ul></div>)}</div>}

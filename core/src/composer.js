@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PLATFORM_RULES, rulesFor, validateTarget } from "./platform-rules.js";
 import { checkImage } from "./media-validation.js";
+import { checkCaptionClaims } from "./studio/methods.js";
 
 const MAX_TARGETS = 4;
 const LOCKED_JOB_STATES = ["processing", "posted", "needs_review"];
@@ -13,7 +14,7 @@ const httpError = (statusCode, message, details) => Object.assign(new Error(mess
  * schedule, approval and publishing job. Variants made together share a groupId so the dashboard can show them together.
  * All dependencies are injected so the logic is unit-tested without a database.
  */
-export function createComposer({ queue, platforms, scheduler, media, logEvent = async () => {}, now = () => new Date(), newId = randomUUID }) {
+export function createComposer({ queue, platforms, scheduler, media, library = null, logEvent = async () => {}, now = () => new Date(), newId = randomUUID }) {
   async function rules() {
     const settings = await scheduler.getScheduleSettings();
     return {
@@ -21,6 +22,7 @@ export function createComposer({ queue, platforms, scheduler, media, logEvent = 
       platforms: Object.fromEntries(Object.entries(PLATFORM_RULES).map(([name, r]) => [name, {
         ...r, connected: !!platforms[name]?.enabled(), recurringSchedule: !!settings.platforms?.[name]?.enabled && !!settings.platforms?.[name]?.times?.length,
       }])),
+      library: !!library,
       video: { supported: false, note: "Video and Reels are not supported yet. Phase 1 covers text and images." },
     };
   }
@@ -44,7 +46,7 @@ export function createComposer({ queue, platforms, scheduler, media, logEvent = 
     const seen = new Set();
     const prepared = [];
     const details = [];
-    targets.forEach((target, index) => {
+    for (const [index, target] of targets.entries()) {
       const platform = String(target?.platform || "");
       const errors = [];
       if (seen.has(platform)) errors.push("Each platform can appear only once per post. Create a second post for another version.");
@@ -57,9 +59,21 @@ export function createComposer({ queue, platforms, scheduler, media, logEvent = 
       if (m && typeof m === "object" && m.upload) {
         const decoded = decodeUpload({ ...m.upload, altText: m.upload.altText || target.altText });
         if (decoded.error) errors.push(decoded.error); else mediaPlan = { kind: "upload", ...decoded };
+      } else if (m && typeof m === "object" && m.assetId !== undefined) {
+        // An image from the studio library. It must be approved, must have a known licence before auto-scheduling,
+        // and the text may not claim more than the way it was made supports.
+        if (!library) errors.push("The media library is not available.");
+        else {
+          const asset = await library.getForComposer(String(m.assetId));
+          if (!asset) errors.push("That library image was not found.");
+          else if (asset.kind !== "image") errors.push("Only images can be used in posts right now.");
+          else if (asset.status !== "approved") errors.push(`Approve "${asset.title || "this image"}" in the library before publishing it.`);
+          else if (target.approve === true && (!asset.license || asset.license === "unknown")) errors.push("This image has no recorded licence. Record its licence in the library first, or save the post for review.");
+          else { mediaPlan = { kind: "asset", asset }; errors.push(...checkCaptionClaims(target.caption, asset.method)); }
+        }
       } else if (m && typeof m === "object" && m.sameAs !== undefined) {
         const source = targets[m.sameAs];
-        if (!Number.isInteger(m.sameAs) || m.sameAs === index || !source?.media?.upload) errors.push("\"Same image\" must point to another platform in this post that has an uploaded image.");
+        if (!Number.isInteger(m.sameAs) || m.sameAs === index || !(source?.media?.upload || source?.media?.assetId !== undefined)) errors.push("\"Same image\" must point to another platform in this post that has an uploaded or library image.");
         else mediaPlan = { kind: "copy", from: m.sameAs };
       } else if (m) errors.push("Unrecognised media. Use an image upload or \"same image as\" another platform.");
 
@@ -67,7 +81,7 @@ export function createComposer({ queue, platforms, scheduler, media, logEvent = 
       errors.push(...v.errors);
       if (errors.length) details.push({ index, platform, errors });
       else prepared.push({ index, platform, value: v.value, mediaPlan });
-    });
+    }
     if (details.length) throw httpError(422, "Some platforms need fixing. Nothing was created.", details);
 
     // 2. Create one item per platform.
@@ -90,7 +104,13 @@ export function createComposer({ queue, platforms, scheduler, media, logEvent = 
         });
         created.set(p.index, item);
       }
-      for (const p of prepared) { // uploads first, then copies, so "same image" always has its source
+      for (const p of prepared) { // library assets, then uploads, then copies, so "same image" always has its source
+        if (p.mediaPlan?.kind !== "asset") continue;
+        const item = created.get(p.index);
+        const descriptor = await library.copyToItem(p.mediaPlan.asset.id, item.id, { platform: p.platform });
+        await queue.update(item.id, { media: descriptor });
+      }
+      for (const p of prepared) {
         if (p.mediaPlan?.kind !== "upload") continue;
         const item = created.get(p.index);
         const asset = await media.saveMedia(item.id, { mimeType: p.mediaPlan.mimeType, data: p.mediaPlan.data, altText: p.mediaPlan.altText || title });

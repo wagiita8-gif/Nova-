@@ -1,0 +1,107 @@
+# NOVA v0.6 Creative Studio: audit, free-tier feasibility and architecture
+
+Base: `nova-v0.5-composer.zip` (the ZIP I delivered; integrity re-checked). Status: **audit and design only. Nothing has been changed, deployed or published.**
+
+**Missing input:** the addendum says it "extends the previous v0.6 instructions". Those did not reach me. This design follows the addendum alone. If the earlier instructions contain requirements not repeated here, send them and I will reconcile before building.
+
+## 1. What v0.5 already gives the studio
+
+| Existing | Relevance |
+|---|---|
+| Composer with one independent queue item per platform (own caption, media, schedule, approval) | The publishing side of "different creative per platform" is done and is reused, not rebuilt. |
+| Per-platform jobs, retries, uncertain-outcome handling, pause switch | Reused for studio publishing and for the "pause automatic production" requirement. |
+| Image storage in Postgres (`nova_media_assets`, **one image per queue item**, 8 MB max, images only) | Not a library: no reuse across items, no provenance, no video. |
+| Signed temporary public media URLs, `sharp` conversion for Instagram | Reusable for video delivery (needs Range support). |
+| `brain.js` providers (Gemini/OpenAI/Anthropic), optional Gemini image generation (off by default, daily cap) | Text brain stays; image provider needs a proper registry. |
+| Instagram image publishing, Facebook text/image publishing | **No video publishing on either platform yet.** |
+| Auth gate, rate limits, activity log, autopilot safety pattern | Pattern to copy for autonomy rules. |
+| Nothing for: media library, long-running jobs, scenes/storyboards, audio, feature flags/tiers | New. |
+
+## 2. Measured facts (benchmarks run here with FFmpeg 6.1 on 1 CPU)
+
+A 30-second 1080x1920 H.264 video from six scenes with transitions, burned-in subtitles and AAC audio:
+
+| Method | Wall time | Peak memory | Notes |
+|---|---|---|---|
+| Single pass (xfade between six inputs) | 50 s | **552 MB** | Above Render's free 512 MB: would likely be killed. |
+| **Scene by scene, then join** | 48 s total (about 8 s per scene) | **252 MB** | Video stream joined by copy in 0.3 s. Output 1.9 MB. Changing one scene re-renders only that scene (about 8 s here). |
+
+Render's free web service (official docs): spins down after 15 idle minutes (about 1 minute to wake), ephemeral filesystem (files vanish on restart or redeploy), can be restarted at any time, 750 free hours a month. Third-party sources and my own recollection put it at 0.1 CPU and 512 MB RAM. At 0.1 CPU the 48 CPU-seconds above becomes roughly **8 minutes for a full 30 s video** (an estimate, not measured on Render) and about 80 s per regenerated scene.
+
+Consequences: video must be a **background job** with progress, scene-level caching and resume; assembly must be the scene-by-scene method; generated files cannot live on Render's disk, so they go in Postgres (a 30 s video here is about 2 MB for synthetic images and I expect roughly 8-25 MB with real footage) or an external store.
+
+## 3. Free providers (checked for this document; allowances can change, none is guaranteed)
+
+| Need | Candidate | What I found | Caveats |
+|---|---|---|---|
+| Scripts, storyboards, captions | Gemini (already configured) | Existing free tier | Quotas and model names change; check. |
+| AI images | Cloudflare Workers AI, `flux-1-schnell` | Free: 10,000 "neurons" per day, resets 00:00 UTC. FLUX schnell is metered per 512x512 tile and per step. | Rough capacity 50 to 170 1024x1024 images per day depending on exactly how steps are metered; I could not confirm which. Beyond the free amount the Free plan errors rather than bills (do not move the account to the Paid plan). Needs a Cloudflare account and API token. One source says no card is needed; confirm at signup. |
+| Narration | Cloudflare Workers AI `melotts` | About 18.6 neurons per audio minute, so the daily allowance covers hours of speech. | Limited voices and languages; quality is acceptable, not studio. Same account and caveats. |
+| Stock photos and video clips | Pexels API | Free key, 200 requests per hour and 20,000 per month, photos and videos. Free to use under Pexels' licence. | Attribution to Pexels and the creator is expected by their API guidelines: NOVA must store and show credit. Do not circumvent the rate limit (it can end API access). Read the licence page before relying on it. |
+| Original music and effects | FFmpeg synthesis (generated ambient beds, risers, whooshes) | Works here today, no provider, no licence issue. | Simple but not "produced" sounding. Better tracks can be uploaded by you with their licence recorded. |
+| AI video footage (moving, generated) | none found | I did not find a dependable free API for generated video footage. I did not survey every provider. | Treated as an **optional provider slot, disabled**. NOVA will not label slideshows or stock-clip edits as AI-generated footage. |
+| Subtitles | Generated by NOVA from the script and per-scene narration length | No provider. | Timing is proportional within a scene, not word-aligned, unless a forced-alignment tool is added later. |
+
+## 4. Capability matrix
+
+| Capability | Status after Phase 1 to 3 | Depends on |
+|---|---|---|
+| Original images: NOVA-designed graphics (thumbnails, posters, quote cards, infographics, carousel slides) | Real, free, no provider | `sharp`, bundled open-licence fonts |
+| Original images: AI-generated, variations, regenerate | Real **if** Cloudflare keys are set; otherwise clearly disabled with fallbacks | External free plan |
+| Platform-adapted sizes | Real | none |
+| Media library with provenance, licence, attribution, item and platform links | Real | Postgres |
+| Scripts, storyboards, scene lists, production plan | Real | Gemini |
+| Assembled video (images and stock clips, narration, music, subtitles, fades) | Real, slow on the free tier | FFmpeg, Pexels (clips), Cloudflare (voice) |
+| AI-generated video footage | **Not available**, slot reserved | A future provider |
+| Reels and Facebook video publishing | Phase 3, not yet verified against Meta's video endpoints | Meta approval, async processing |
+| Trending Instagram or Facebook audio | **Not possible through the API**; NOVA uses its own or licensed audio, or none | n/a |
+| Ad-supported and Premium tiers, payments, ad providers | **Not built.** Feature flags only, all off | future |
+
+## 5. Architecture
+
+**Principles:** build on v0.5 modules; every provider sits behind a registry that reports "available / not configured / quota exhausted" honestly; nothing silently falls back to a paid provider; long work runs as resumable jobs.
+
+New backend modules (each small, in `core/src/studio/`):
+- `flags.js`: tier and feature flags. `FREE` on; `MEDIUM_AD_SUPPORTED` and `PREMIUM` defined but **off and unwired** (no payment or ad code exists).
+- `providers.js`: registry with capability and quota status for text, image, tts, stock, video-generation. A provider that is unavailable returns a typed reason; callers degrade to plans, templates or uploads.
+- `graphics.js` and `brand.js`: SVG templates rendered to PNG with `sharp`; one consistent NOVA identity (logo, type, quality rules) with genre-adaptive colour and mood (tech, mystery, entertainment, human story, culture, documentary).
+- `library.js`: media library (below).
+- `storyboard.js`: topic to script to scenes (validated JSON, never raw model text).
+- `subtitles.js`, `audio.js`: SRT/VTT from scene timing; loudness and ducking; original ambient generation.
+- `render.js`: scene-by-scene FFmpeg builder and runner (252 MB peak), scene cache, join by copy.
+- `jobs.js`: durable job table, claimed atomically, resumable after a restart, honest progress; runs inside the existing scheduler tick.
+- `policy.js`: autonomy rules (section 7).
+
+Database additions (new tables only, `create table if not exists`, no change to existing tables): `nova_assets` (id, kind image|video|audio|subtitle, origin generated|stock|uploaded|template, provider, license, attribution, source_url, mime, bytes or storage reference, width/height/duration, created_at), `nova_asset_links` (asset to item and platform), `nova_studio_projects`, `nova_studio_scenes` (script, visual spec, narration text, asset ids, status, hash for caching), `nova_studio_jobs`. The old `nova_media_assets` stays and keeps working; the composer will read from the library when an asset id is given.
+
+Storage: default is Postgres with hard caps (maximum size per video, total studio budget, automatic purge of rendered video 7 days after publishing; thumbnails and metadata are kept). No new service. An object store is a later option and needs your approval.
+
+Where FFmpeg runs: in-process on Render using the bundled `ffmpeg-static` binary (adds a dependency of roughly tens of MB; I have not verified it installs on Render). Slow but free. A GitHub Actions worker (free runner minutes) is the escape hatch if Render proves too slow; it would need a repository token and more moving parts, so it is deferred unless needed.
+
+## 6. NOVA Media versus NOVA as a product
+
+They never share data paths. Everything gets a `workspace` scope: `nova_media` (the publishing brand, its Page and Instagram accounts) and `platform` (future users). Phase 1 ships one workspace, `nova_media`; flags, quotas, analytics and revenue records are keyed by workspace so the two can never mix.
+
+## 7. Autonomy and approval
+
+Routine content: research, write, create, schedule within configured rules. **Always require approval:** political or religious commentary, claims about real people, health or financial claims, sensitive tragedies, partnerships or sponsorships, unresolved factual doubt, copyright doubt, any asset without a recorded licence. A deterministic keyword and category gate runs before and after the AI check (the same layered pattern as the comment autopilot). The Pause switch stops production and publishing. Every automatic step is logged. Research claims keep their sources; unverifiable claims block auto-publishing.
+
+## 8. Phases
+
+1. **Studio foundation and images** (build next): flags, provider registry, library, template graphics, optional AI images, platform sizing, preview and approve, studio tab, attach assets to composer variants.
+2. **Video production**: storyboard, narration, subtitles, original audio, stock clips, scene-by-scene render jobs, scene regeneration, previews, three aspect ratios.
+3. **Video publishing**: Instagram Reels (asynchronous container), Facebook video; composer video support. I will verify Meta's video endpoints in current docs before writing any code.
+4. **Autonomy engine**: topic discovery, source checking, sensitivity gate, scheduled production, per-platform adaptation.
+5. **Later, plan only**: ad-supported and premium tiers.
+
+What will and will not be testable by me: FFmpeg assembly and `sharp` rendering can be genuinely tested here; provider calls are tested with stubs only; database code runs in CI; publishing to Meta is never verified by me.
+
+## 9. Risks
+
+Render free tier may OOM, restart mid-job or run slowly (mitigated by scene jobs and caps, not eliminated). Free provider quotas can shrink or vanish. Stock licences and attribution must be recorded per asset. Free-text AI narration can mispronounce. Meta can reject videos for format reasons discovered only at publish time.
+
+## 10. What I need from you
+
+1. The earlier v0.6 instructions, if any extra requirements exist.
+2. Approval of these defaults (say "go" to accept): Phase 1 first; Postgres storage with caps; FFmpeg in-process; Cloudflare Workers AI for images and narration; Pexels for stock; original FFmpeg-generated audio; AI-generated video footage disabled.
+3. Free accounts and keys, created by you and placed only in Render's environment: Cloudflare (account id and API token) and Pexels (API key). Phase 1 still works without them (templates and library), and says so.

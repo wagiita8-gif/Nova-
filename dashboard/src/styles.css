@@ -62,7 +62,9 @@ pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; }
 .notice-line { color:#8a6d1d; }
 button.link { background:none; border:0; padding:0; text-decoration:underline; cursor:pointer; color:inherit; }
 
-.studio label { display:block; margin:9px 0; color:var(--muted); font-size:13px; }
-.studio input, .studio textarea, .studio select { display:block; width:100%; margin-top:5px; padding:10px; border:1px solid var(--line); border-radius:9px; background:var(--card); color:var(--text); font:inherit; }
-.studio-footnote { padding:12px; border-left:3px solid #9aa5a0; color:var(--muted); font-size:13px; }
-@media(max-width:680px) { .studio .row > label { min-width:100%; } }
+.badge { display:inline-block; border-radius:12px; padding:2px 9px; font-size:12px; font-weight:700; background:#64748b33; }
+.badge.green { background:#16a34a33; color:#15803d; } .badge.red { background:#dc262633; color:#b91c1c; }
+.badge.blue { background:#2563eb33; color:#1d4ed8; } .badge.purple { background:#7c3aed33; color:#6d28d9; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; }
+.asset img, .preview { width:100%; max-width:100%; border-radius:10px; display:block; margin-bottom:6px; }
+.studio h3 { margin:16px 0 6px; }

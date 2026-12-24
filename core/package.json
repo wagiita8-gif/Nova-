@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test",
-    "check": "for f in src/*.js src/platforms/*.js src/connectors/*.js; do node --check \"$f\" || exit 1; done"
+    "check": "for f in src/*.js src/platforms/*.js src/connectors/*.js src/studio/*.js; do node --check \"$f\" || exit 1; done"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -17,5 +17,8 @@
     "luxon": "^3.5.0",
     "pg": "^8.12.0",
     "sharp": "^0.34.1"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
   }
 }
