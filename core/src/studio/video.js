@@ -34,6 +34,7 @@ export const ffmpegArgs = ({ list, music, seconds, out }) => [
 
 export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, dailyLimit = 3 }) {
   let ready, busy = false;
+  const progress = new Map();
   const ensure = () => (ready ||= db.query(`create table if not exists nova_videos (
     id text primary key, title text, status text not null default 'rendering', error text, seconds real,
     data bytea, meta jsonb not null default '{}'::jsonb, created_at timestamptz not null default now()); alter table nova_videos add column if not exists owner_id text not null default 'owner'`)
@@ -101,7 +102,8 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
       busy = true;
       try {
         const used = await db.query("select count(*)::int as n from nova_videos where status<>'failed' and created_at > now() - interval '1 day' and owner_id=$1", [ownerId]);
-        if (used.rows[0].n >= dailyLimit) throw httpError(429, `Limit of ${dailyLimit} videos in 24 hours reached.`);
+        const limit = ownerId === "owner" ? Number(process.env.NOVA_RENDER_DAILY_LIMIT) || 10 : dailyLimit;
+        if (used.rows[0].n >= limit) throw httpError(429, `Limit of ${limit} videos in 24 hours reached.`);
         const ffmpeg = await resolveFfmpeg();
         if (!ffmpeg) throw httpError(500, "FFmpeg was not found.");
         const id = randomUUID();
@@ -110,13 +112,13 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
           const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nova-scene-"));
           try {
             const out = path.join(dir, "out.mp4");
-            await job(ffmpeg.path, out);
+            await job(ffmpeg.path, out, (n) => progress.set(id, n));
             await db.query("update nova_videos set status='ready', data=$2 where id=$1", [id, await fs.readFile(out)]);
           } finally { await fs.rm(dir, { recursive: true, force: true }); }
         })()
           .catch((e) => db.query("update nova_videos set status='failed', error=$2 where id=$1", [id, e.message.slice(0, 500)]))
           .catch(() => {})
-          .finally(() => { busy = false; });
+          .finally(() => { busy = false; progress.delete(id); });
         return { id, status: "rendering" };
       } catch (e) { busy = false; throw e; }
     },
@@ -124,7 +126,7 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
       await ensure();
       // A server restart kills a render: don't leave it "rendering" forever.
       await db.query("update nova_videos set status='failed', error='Interrupted by a server restart' where status='rendering' and created_at < now() - interval '20 minutes'");
-      return (await db.query("select id,title,status,error,seconds,created_at from nova_videos where owner_id=$1 order by created_at desc limit 10", [uid])).rows;
+      return (await db.query("select id,title,status,error,seconds,created_at from nova_videos where owner_id=$1 order by created_at desc limit 10", [uid])).rows.map((v) => ({ ...v, progress: progress.get(v.id) }));
     },
     async file(id, uid = "owner") {
       await ensure();

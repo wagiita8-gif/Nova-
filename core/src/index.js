@@ -24,6 +24,8 @@ import { registerStudioRoutes } from "./studio/routes.js";
 import sharp from "sharp";
 import { createVideos } from "./studio/video.js";
 import { createProjects } from "./studio/scene.js";
+import { createCreator, registerCreatorRoutes } from "./studio/creator.js";
+import { ensureFonts } from "./studio/graphics.js";
 import { createUserImages } from "./studio/user-images.js";
 import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
@@ -111,7 +113,9 @@ const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWit
 const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
 const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
 const studioUserImages = createUserImages({ db: studioDb, sharp });
-const studioProjects = createProjects({ userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
+const studioCreator = createCreator({ db: studioDb, chat: chatWithHistory, images: studioImages });
+ensureFonts(); // captions use the bundled Inter font
+const studioProjects = createProjects({ narration: studioCreator.audio, userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
 const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
 app.post("/api/auth/login", loginLimit, route(async (req, res) => res.json(await accounts.login(req.body || {}))));
 app.post("/api/auth/register", loginLimit, route(async (req, res) => res.status(201).json(await accounts.register(req.body || {}))));
@@ -124,6 +128,7 @@ app.post("/api/studio/projects", route(async (req, res) => res.json(await studio
 app.post("/api/studio/projects/preview", route(async (req, res) => res.json(await studioProjects.preview(req.body || {}, req.userId))));
 app.get("/api/studio/projects/:id", route(async (req, res) => res.json(await studioProjects.get(req.params.id, req.userId))));
 app.post("/api/studio/projects/:id/render", aiLimit, route(async (req, res) => res.status(202).json(await studioProjects.render(req.params.id, req.userId))));
+registerCreatorRoutes(app, { creator: studioCreator, route, aiLimit });
 registerStudioRoutes(app, { videos: studioVideos, route, aiLimit, syncLimit, library: studioLibrary, story: studioStory, storyAI: studioStoryAI, images: studioImages, providers: studioProviders, kv: { load: kvLoad, save: kvSave }, logEvent });
 
 const composer = createComposer({

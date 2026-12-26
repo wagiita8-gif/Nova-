@@ -25,6 +25,7 @@ export function Videos({ call, setNotice, member }) {
       </>}
       {videos.map((v) => <div className="card" key={v.id}>
         <b>{v.title}</b> <small>{v.status} · {v.seconds}s {v.error || ""}</small>
+        {v.status === "rendering" && <progress max="100" value={v.progress || 0}>{v.progress || 0}%</progress>}
         {v.status === "ready" && !open[v.id] && <button onClick={() => watch(v.id)}>Watch</button>}
         {open[v.id] && <><video src={open[v.id]} controls playsInline width="240" /><a href={open[v.id]} download="nova-video.mp4">Download</a></>}
       </div>)}

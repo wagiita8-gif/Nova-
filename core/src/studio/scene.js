@@ -1,9 +1,13 @@
 // Scene projects. One frameSvg() draws both the preview and the exported video.
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import fs from "node:fs/promises";
+import { synthMusic } from "./video.js";
 import { characterGroup, EXPRESSIONS, FRUITS, POSES } from "./characterArt.js";
 
-export const W = 540, H = 960, FPS = 12, MAX_SECONDS = 30;
+export const W = 540, H = 960, FPS = 12, MAX_SECONDS = 90;
+export const FORMATS = { "9:16": [540, 960], "1:1": [720, 720], "16:9": [960, 540] };
+const text = (v, n) => String(v ?? "").slice(0, n);
 const bad = (m, s = 400) => Object.assign(new Error(m), { statusCode: s });
 const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, Number.isFinite(+v) && v !== "" && v !== null ? +v : d));
 const color = (v, d) => (/^#[0-9a-f]{6}$/i.test(v) ? v : d);
@@ -12,8 +16,11 @@ const esc = (s) => String(s).replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const point = (p, d) => ({ x: num(p?.x, d.x, -W, 2 * W), y: num(p?.y, d.y, -H, 2 * H) });
 
 export function cleanDoc(doc) {
-  const scenes = (doc?.scenes || []).slice(0, 10).map((s) => ({
-    seconds: num(s.seconds, 3, 1, 10),
+  const scenes = (doc?.scenes || []).slice(0, 12).map((s) => ({
+    seconds: num(s.seconds, 3, 1, 15),
+    narration: text(s.narration, 250), caption: text(s.caption, 120), visualPrompt: text(s.visualPrompt, 500),
+    visualId: text(s.visualId, 80), audioId: text(s.audioId, 80), audioSeconds: num(s.audioSeconds, 0, 0, 30), zoom: !!s.zoom,
+    transition: pick(s.transition, ["cut", "fade", "slide"]),
     background: color(s.background, "#1d3557"),
     layers: (s.layers || []).slice(0, 8).map((l) => {
       const type = pick(l.type, ["text", "character", "image"]);
@@ -26,7 +33,21 @@ export function cleanDoc(doc) {
   }));
   if (!scenes.length) throw bad("Add at least one scene.");
   if (scenes.reduce((n, s) => n + s.seconds, 0) > MAX_SECONDS) throw bad(`Keep the video to ${MAX_SECONDS} seconds or less.`);
-  return { scenes };
+  return {
+    scenes, format: pick(doc.format, Object.keys(FORMATS)), style: text(doc.style, 200), captions: doc.captions !== false,
+    music: pick(doc.music, ["calm", "off"]), musicVolume: num(doc.musicVolume, 0.3, 0, 1), voice: text(doc.voice, 40) || "Kore",
+  };
+}
+
+function captionSvg(words, w, h) {
+  const size = 30, per = Math.floor((w - 60) / (size * 0.58)), lines = [""];
+  for (const word of words.split(/\s+/).filter(Boolean)) {
+    const i = lines.length - 1, next = `${lines[i]} ${word}`.trim();
+    if (next.length > per && lines[i]) lines.push(word); else lines[i] = next;
+  }
+  const shown = lines.slice(0, 4), top = h - 70 - shown.length * 38;
+  return `<rect x="20" y="${top - 12}" width="${w - 40}" height="${shown.length * 38 + 22}" rx="14" fill="#000" opacity="0.6"/>` +
+    shown.map((l, n) => `<text x="${w / 2}" y="${top + 26 + n * 38}" text-anchor="middle" font-family="Inter,sans-serif" font-weight="bold" font-size="${size}" fill="#fff">${esc(l)}</text>`).join("");
 }
 
 export const duration = (doc) => doc.scenes.reduce((n, s) => n + s.seconds, 0);
@@ -44,24 +65,64 @@ export function frameSvg(doc, t, images = {}) {
     const blink = l.expression === "neutral" && local % 2.5 > 2.35 ? "wink" : l.expression;
     return characterGroup({ kind: "fruit", fruit: l.fruit }, { expression: blink, pose: l.pose, x, y, scale: l.scale });
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="${s.background}"/>${body}</svg>`;
+  const [w, h] = FORMATS[doc.format] || FORMATS["9:16"];
+  const z = s.zoom ? 1 + 0.08 * p : 1;
+  const visual = images[s.visualId] ? `<image x="${(w - w * z) / 2}" y="${(h - h * z) / 2}" width="${w * z}" height="${h * z}" preserveAspectRatio="xMidYMid slice" href="${images[s.visualId]}"/>` : "";
+  const words = doc.captions === false ? "" : s.caption || s.narration || "";
+  // Transitions run over the first 0.4 s of every scene after the first.
+  const tr = i > 0 ? Math.min(1, local / 0.4) : 1;
+  const shift = s.transition === "slide" ? (1 - tr) * w : 0;
+  const veil = s.transition === "fade" && tr < 1 ? `<rect width="${w}" height="${h}" fill="#000" opacity="${1 - tr}"/>` : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#000"/><g transform="translate(${shift} 0)"><rect width="${w}" height="${h}" fill="${s.background}"/>${visual}${body}${words ? captionSvg(words, w, h) : ""}</g>${veil}</svg>`;
 }
 
-export async function encode({ ffmpeg, doc, images, out, rasterize }) {
-  const child = spawn(ffmpeg, ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], { stdio: ["pipe", "ignore", "ignore"], timeout: 900000 });
-  const done = new Promise((res, rej) => { child.on("error", rej); child.on("close", (c) => (c === 0 ? res() : rej(new Error(`FFmpeg failed (${c})`)))); });
+/** One mono WAV for the whole video: music bed plus each scene's narration at its start time. */
+export function mixAudio(doc, narrations = {}) {
+  const music = doc.music !== "off" && doc.musicVolume > 0, voiced = doc.scenes.some((s) => narrations[s.audioId]);
+  if (!music && !voiced) return null;
+  const rate = 24000, total = duration(doc);
+  const out = synthMusic(total, rate);
+  const n = (out.length - 44) / 2;
+  for (let i = 0; i < n; i++) out.writeInt16LE(music ? Math.round(out.readInt16LE(44 + i * 2) * doc.musicVolume) : 0, 44 + i * 2);
+  let start = 0;
+  for (const s of doc.scenes) {
+    const a = narrations[s.audioId];
+    if (a) {
+      const from = Math.round(start * rate), len = Math.floor((a.pcm.length / 2) * (rate / a.rate));
+      for (let i = 0; i < len && from + i < n; i++) {
+        const v = out.readInt16LE(44 + (from + i) * 2) + a.pcm.readInt16LE(Math.floor(i * a.rate / rate) * 2);
+        out.writeInt16LE(Math.max(-32768, Math.min(32767, v)), 44 + (from + i) * 2);
+      }
+    }
+    start += s.seconds;
+  }
+  return out;
+}
+
+export async function encode({ ffmpeg, doc, images, narrations, out, rasterize, onProgress = () => {} }) {
+  const wav = mixAudio(doc, narrations), wavFile = `${out}.wav`;
+  if (wav) await fs.writeFile(wavFile, wav);
+  const child = spawn(ffmpeg, ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-i", "-", ...(wav ? ["-i", wavFile] : []), "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-pix_fmt", "yuv420p", ...(wav ? ["-c:a", "aac", "-b:a", "96k"] : []), "-t", String(duration(doc)), "-movflags", "+faststart", out], { stdio: ["pipe", "ignore", "pipe"], timeout: 900000 });
+  let log = "";
+  child.stderr.on("data", (d) => { log = (log + d).slice(-300); });
+  const done = new Promise((res, rej) => { child.on("error", rej); child.on("close", (c) => (c === 0 ? res() : rej(new Error(`FFmpeg failed (${c}): ${log}`)))); });
   done.catch(() => {});
   child.stdin.on("error", () => {});
   try {
-    for (let f = 0; f < Math.round(duration(doc) * FPS); f++) {
-      if (!child.stdin.write(await rasterize(frameSvg(doc, f / FPS, images)))) await Promise.race([new Promise((r) => child.stdin.once("drain", r)), done]);
+    const frames = Math.round(duration(doc) * FPS);
+    let lastSvg, lastPng;
+    for (let f = 0; f < frames; f++) {
+      const svg = frameSvg(doc, f / FPS, images);
+      if (svg !== lastSvg) { lastSvg = svg; lastPng = await rasterize(svg); } // still frames are drawn once
+      if (!child.stdin.write(lastPng)) await Promise.race([new Promise((r) => child.stdin.once("drain", r)), done]);
+      onProgress(Math.round((f / frames) * 95));
     }
   } catch (e) { child.kill(); throw e; }
   child.stdin.end();
   await done;
 }
 
-export function createProjects({ db, library, videos, rasterize, userImages }) {
+export function createProjects({ db, library, videos, rasterize, userImages, narration }) {
   let ready;
   const ensure = () => (ready ||= db.query("create table if not exists nova_projects (id text primary key, title text not null, doc jsonb not null, updated_at timestamptz not null default now()); alter table nova_projects add column if not exists owner_id text not null default 'owner'").catch((e) => { ready = null; throw e; }));
   // The owner draws from the approved library; a member only ever from their own uploads.
@@ -71,15 +132,18 @@ export function createProjects({ db, library, videos, rasterize, userImages }) {
       if (!mine) throw bad("An image in this scene is not in your images. Choose another or remove the layer.");
       return mine;
     }
-    if ((await library.getAsset(id))?.status !== "approved") throw bad("Images must be approved library assets.");
+    const asset = await library.getAsset(id);
+    // AI drafts may be used in your own video; publishing them still needs approval.
+    if (!(asset?.status === "approved" || (asset?.status === "draft" && asset.method === "ai_image"))) throw bad("Images must be approved library assets.");
     return library.getAssetData(id);
   };
   const images = async (doc, uid) => {
     const out = {};
-    for (const l of doc.scenes.flatMap((s) => s.layers).filter((l) => l.type === "image" && l.assetId)) {
-      if (out[l.assetId]) continue;
-      const a = await loadImage(l.assetId, uid);
-      out[l.assetId] = `data:${a.mimeType || "image/png"};base64,${Buffer.from(a.data).toString("base64")}`;
+    const ids = doc.scenes.flatMap((s) => [s.visualId, ...s.layers.filter((l) => l.type === "image").map((l) => l.assetId)]).filter(Boolean);
+    for (const id of ids) {
+      if (out[id]) continue;
+      const a = await loadImage(id, uid);
+      out[id] = `data:${a.mimeType || "image/png"};base64,${Buffer.from(a.data).toString("base64")}`;
     }
     return out;
   };
@@ -106,8 +170,16 @@ export function createProjects({ db, library, videos, rasterize, userImages }) {
     },
     async render(id, uid = "owner") {
       const p = await get(id, uid), doc = cleanDoc(p.doc), imgs = await images(doc, uid);
+      const narrations = {};
+      for (const s of doc.scenes.filter((s) => s.audioId)) {
+        const a = await narration?.(s.audioId, uid);
+        if (!a) throw bad("A scene's narration is missing. Generate it again.");
+        narrations[s.audioId] = a;
+        s.seconds = Math.max(s.seconds, Math.ceil(a.pcm.length / 2 / a.rate + 0.4)); // never cut speech off
+      }
+      if (duration(doc) > MAX_SECONDS) throw bad(`Keep the video to ${MAX_SECONDS} seconds or less.`);
       return videos.createJob({ ownerId: uid, title: p.title, seconds: duration(doc), meta: { method: "scene_animation", projectId: p.id },
-        job: (ffmpeg, out) => encode({ ffmpeg, doc, images: imgs, out, rasterize }) });
+        job: (ffmpeg, out, onProgress) => encode({ ffmpeg, doc, images: imgs, narrations, out, rasterize, onProgress }) });
     },
   };
 }
