@@ -12,7 +12,7 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const dataUrl = (buf, mime = "image/png") => `data:${mime};base64,${buf.toString("base64")}`;
 
 export function registerStudioRoutes(app, s) {
-  const { route, aiLimit, syncLimit, library, story, storyAI, images, providers, kv, logEvent } = s;
+  const { route, aiLimit, syncLimit, videos, library, story, storyAI, images, providers, kv, logEvent } = s;
   const DIAG_KEY = "studio_ffmpeg_diag";
   let diagRunning = false;
 
@@ -49,6 +49,10 @@ export function registerStudioRoutes(app, s) {
       res.json(diag);
     } finally { diagRunning = false; }
   }));
+
+  app.get("/api/studio/videos", route(async (req, res) => res.json(await videos.list())));
+  app.post("/api/studio/videos", syncLimit, route(async (req, res) => res.status(202).json(await videos.create(req.body || {}))));
+  app.get("/api/studio/videos/:id", route(async (req, res) => res.json(await videos.file(req.params.id))));
 
   app.get("/api/studio/options", route(async (req, res) => res.json({
     templates: TEMPLATES, sizes: Object.fromEntries(Object.entries(SIZES).map(([k, v]) => [k, v.label])),

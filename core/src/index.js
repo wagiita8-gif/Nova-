@@ -21,6 +21,9 @@ import { createStoryAI } from "./studio/story-ai.js";
 import { createImageService } from "./studio/images.js";
 import { createProviderRegistry } from "./studio/providers.js";
 import { registerStudioRoutes } from "./studio/routes.js";
+import sharp from "sharp";
+import { createVideos } from "./studio/video.js";
+import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
@@ -102,7 +105,8 @@ const studioStory = createStoryStore({ db: studioDb });
 const studioProviders = createProviderRegistry();
 const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
 const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
-registerStudioRoutes(app, { route, aiLimit, syncLimit, library: studioLibrary, story: studioStory, storyAI: studioStoryAI, images: studioImages, providers: studioProviders, kv: { load: kvLoad, save: kvSave }, logEvent });
+const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
+registerStudioRoutes(app, { videos: studioVideos, route, aiLimit, syncLimit, library: studioLibrary, story: studioStory, storyAI: studioStoryAI, images: studioImages, providers: studioProviders, kv: { load: kvLoad, save: kvSave }, logEvent });
 
 const composer = createComposer({
   queue, platforms, logEvent, library: studioLibrary,

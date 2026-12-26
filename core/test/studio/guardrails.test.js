@@ -22,7 +22,7 @@ test("AI-image and animation claims are checked too", () => {
 test("methods that are not built yet cannot be selected", () => {
   assert.doesNotThrow(() => assertMethodAvailable("template_graphic"));
   assert.doesNotThrow(() => assertMethodAvailable("ai_image"));
-  for (const m of ["ai_video", "puppet_animation", "assembled_video", "stock"]) assert.throws(() => assertMethodAvailable(m), /not available/);
+  for (const m of ["ai_video", "puppet_animation", "stock"]) assert.throws(() => assertMethodAvailable(m), /not available/);
   assert.throws(() => assertMethodAvailable("magic"), /Unknown/);
   assert.equal(isKnownMethod("ai_video"), true);
   assert.equal(methodLabel("ai_video"), "AI-generated video footage");

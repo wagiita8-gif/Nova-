@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { TEMPLATE_FIELDS, buildGraphicSpec } from "./studioLogic.js";
+import { Videos } from "./Videos.jsx";
 
 const METHOD_TONE = { template_graphic: "blue", ai_image: "purple", uploaded: "grey", puppet_animation: "green", assembled_video: "grey", ai_video: "purple", stock: "grey" };
 const LICENSES = ["nova-original", "ai-provider-terms", "cc0", "cc-by", "pexels", "licensed", "unknown"];
@@ -234,10 +235,11 @@ export function Studio({ call, setNotice }) {
   return (
     <div className="studio">
       <h2>Studio</h2>
-      <div className="row">{[["overview", "Overview"], ["create", "Create"], ["library", "Library"], ["series", "Series"]].map(([k, label]) => <button key={k} className={part === k ? "on" : ""} onClick={() => setPart(k)}>{label}</button>)}</div>
+      <div className="row">{[["overview", "Overview"], ["create", "Create"], ["library", "Library"], ["series", "Series"], ["videos", "Videos"]].map(([k, label]) => <button key={k} className={part === k ? "on" : ""} onClick={() => setPart(k)}>{label}</button>)}</div>
       {part === "overview" && <Overview call={call} setNotice={setNotice} />}
       {part === "create" && <Create call={call} setNotice={setNotice} caps={caps} />}
       {part === "library" && <Library call={call} setNotice={setNotice} />}
+      {part === "videos" && <Videos call={call} setNotice={setNotice} />}
       {part === "series" && <Series call={call} setNotice={setNotice} />}
     </div>
   );

@@ -3,7 +3,7 @@ export const METHODS = {
   template_graphic: { label: "Designed by NOVA", aiImage: false, animated: false, aiFootage: false, available: true },
   ai_image: { label: "AI-generated image", aiImage: true, animated: false, aiFootage: false, available: true },
   puppet_animation: { label: "Animated scene (NOVA characters)", aiImage: false, animated: true, aiFootage: false, available: false },
-  assembled_video: { label: "Assembled video (edited)", aiImage: false, animated: false, aiFootage: false, available: false },
+  assembled_video: { label: "Assembled video (edited)", aiImage: false, animated: false, aiFootage: false, available: true },
   ai_video: { label: "AI-generated video footage", aiImage: false, animated: true, aiFootage: true, available: false },
   uploaded: { label: "Uploaded", aiImage: false, animated: false, aiFootage: false, available: true },
   stock: { label: "Licensed stock", aiImage: false, animated: false, aiFootage: false, available: false },
