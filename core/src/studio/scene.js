@@ -61,17 +61,25 @@ export async function encode({ ffmpeg, doc, images, out, rasterize }) {
   await done;
 }
 
-export function createProjects({ db, library, videos, rasterize }) {
+export function createProjects({ db, library, videos, rasterize, userImages }) {
   let ready;
   const ensure = () => (ready ||= db.query("create table if not exists nova_projects (id text primary key, title text not null, doc jsonb not null, updated_at timestamptz not null default now()); alter table nova_projects add column if not exists owner_id text not null default 'owner'").catch((e) => { ready = null; throw e; }));
+  // The owner draws from the approved library; a member only ever from their own uploads.
+  const loadImage = async (id, uid) => {
+    if (uid !== "owner") {
+      const mine = await userImages.data(id, uid);
+      if (!mine) throw bad("An image in this scene is not in your images. Choose another or remove the layer.");
+      return mine;
+    }
+    if ((await library.getAsset(id))?.status !== "approved") throw bad("Images must be approved library assets.");
+    return library.getAssetData(id);
+  };
   const images = async (doc, uid) => {
-    if (uid !== "owner" && doc.scenes.some((s) => s.layers.some((l) => l.type === "image"))) throw bad("Image uploads for members are not available yet.", 403);
     const out = {};
     for (const l of doc.scenes.flatMap((s) => s.layers).filter((l) => l.type === "image" && l.assetId)) {
       if (out[l.assetId]) continue;
-      if ((await library.getAsset(l.assetId))?.status !== "approved") throw bad("Images must be approved library assets.");
-      const a = await library.getAssetData(l.assetId);
-      out[l.assetId] = `data:${a.mimeType || a.mime_type || "image/png"};base64,${Buffer.from(a.data).toString("base64")}`;
+      const a = await loadImage(l.assetId, uid);
+      out[l.assetId] = `data:${a.mimeType || "image/png"};base64,${Buffer.from(a.data).toString("base64")}`;
     }
     return out;
   };

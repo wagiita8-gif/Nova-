@@ -7,6 +7,7 @@ const bad = (m, s = 400) => Object.assign(new Error(m), { statusCode: s });
 const clean = (e) => String(e || "").trim().toLowerCase();
 
 export const MEMBER_ROUTES = [
+  ["GET", /^\/api\/studio\/my-images$/], ["POST", /^\/api\/studio\/my-images$/], ["DELETE", /^\/api\/studio\/my-images\/[\w-]+$/],
   ["GET", /^\/api\/studio\/(projects|videos)$/], ["GET", /^\/api\/studio\/(projects|videos)\/[\w-]+$/],
   ["POST", /^\/api\/studio\/projects(\/preview)?$/], ["POST", /^\/api\/studio\/projects\/[\w-]+\/render$/],
 ];
@@ -19,7 +20,8 @@ export function createAccounts({ db, env = process.env, now = () => Date.now() }
   const sign = (data, days) => { const b = Buffer.from(JSON.stringify({ ...data, exp: now() + days * 864e5 })).toString("base64url"); return `${b}.${mac(b)}`; };
   const read = (token, type) => {
     const [b, m = ""] = String(token || "").split(".");
-    if (!b || m.length !== mac(b).length || !timingSafeEqual(Buffer.from(m), Buffer.from(mac(b)))) return null;
+    const got = Buffer.from(m), want = Buffer.from(mac(b || ""));
+    if (!b || got.length !== want.length || !timingSafeEqual(got, want)) return null;
     const d = JSON.parse(Buffer.from(b, "base64url"));
     return d.type === type && d.exp > now() ? d : null;
   };
