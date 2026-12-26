@@ -26,6 +26,7 @@ import { createVideos } from "./studio/video.js";
 import { createProjects } from "./studio/scene.js";
 import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
+import { createAccounts, MEMBER_ROUTES } from "./accounts.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
@@ -43,7 +44,8 @@ app.use(cors({ origin(origin, callback) {
   if (!origin || process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || allowedOrigins.includes(origin)) return callback(null, true);
   return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
 } }));
-app.use(createAuthGate()); // API key check first; fails closed when NOVA_API_KEY is missing
+const accounts = createAccounts({ db: { query: dbQuery } });
+app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
@@ -108,11 +110,15 @@ const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWit
 const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
 const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
 const studioProjects = createProjects({ db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
-app.get("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.list())));
-app.post("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.save(req.body || {}))));
-app.post("/api/studio/projects/preview", route(async (req, res) => res.json(await studioProjects.preview(req.body || {}))));
+const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
+app.post("/api/auth/login", loginLimit, route(async (req, res) => res.json(await accounts.login(req.body || {}))));
+app.post("/api/auth/register", loginLimit, route(async (req, res) => res.status(201).json(await accounts.register(req.body || {}))));
+app.post("/api/auth/invite", route(async (req, res) => res.json(accounts.invite(req.body?.email))));
+app.get("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.list(req.userId))));
+app.post("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.save(req.body || {}, req.userId))));
+app.post("/api/studio/projects/preview", route(async (req, res) => res.json(await studioProjects.preview(req.body || {}, req.userId))));
 app.get("/api/studio/projects/:id", route(async (req, res) => res.json(await studioProjects.get(req.params.id))));
-app.post("/api/studio/projects/:id/render", aiLimit, route(async (req, res) => res.status(202).json(await studioProjects.render(req.params.id))));
+app.post("/api/studio/projects/:id/render", aiLimit, route(async (req, res) => res.status(202).json(await studioProjects.render(req.params.id, req.userId))));
 registerStudioRoutes(app, { videos: studioVideos, route, aiLimit, syncLimit, library: studioLibrary, story: studioStory, storyAI: studioStoryAI, images: studioImages, providers: studioProviders, kv: { load: kvLoad, save: kvSave }, logEvent });
 
 const composer = createComposer({

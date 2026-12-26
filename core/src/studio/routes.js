@@ -50,9 +50,9 @@ export function registerStudioRoutes(app, s) {
     } finally { diagRunning = false; }
   }));
 
-  app.get("/api/studio/videos", route(async (req, res) => res.json(await videos.list())));
+  app.get("/api/studio/videos", route(async (req, res) => res.json(await videos.list(req.userId))));
   app.post("/api/studio/videos", syncLimit, route(async (req, res) => res.status(202).json(await videos.create(req.body || {}))));
-  app.get("/api/studio/videos/:id", route(async (req, res) => res.json(await videos.file(req.params.id))));
+  app.get("/api/studio/videos/:id", route(async (req, res) => res.json(await videos.file(req.params.id, req.userId))));
 
   app.get("/api/studio/options", route(async (req, res) => res.json({
     templates: TEMPLATES, sizes: Object.fromEntries(Object.entries(SIZES).map(([k, v]) => [k, v.label])),

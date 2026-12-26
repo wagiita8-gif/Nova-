@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Composer, EditPost } from "./Composer.jsx";
+import { Invite } from "./Login.jsx";
 import { Studio } from "./Studio.jsx";
 
 const API = import.meta.env.VITE_API || "http://localhost:3001";
-const call = async (path, method = "GET", body) => {
-  const key = sessionStorage.getItem("nova_api_key") || "";
+export const call = async (path, method = "GET", body) => {
+  const key = sessionStorage.getItem("nova_api_key") || localStorage.getItem("nova_token") || "";
   const response = await fetch(API + path, {
     method,
     headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
@@ -309,7 +310,7 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <div><h1>NOVA</h1><small>AI assistant · communications · publishing</small></div>
+        <div><h1>NOVA</h1><small>Create, publish and reply from one place</small></div>
         <button className={status.paused ? "go" : "stop"} onClick={async () => { try { await call(status.paused ? "/api/resume" : "/api/pause", "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>
           {status.paused ? "Resume publishing" : "Pause publishing"}
         </button>
@@ -320,6 +321,7 @@ export default function App() {
         <label>Private NOVA API key (only needed when production authentication is enabled)
           <input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); sessionStorage.setItem("nova_api_key", e.target.value); }} placeholder="Enter NOVA_API_KEY" />
         </label>
+        <Invite call={call} setNotice={setNotice} />
       </details>
       {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
 

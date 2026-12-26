@@ -36,7 +36,7 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
   let ready, busy = false;
   const ensure = () => (ready ||= db.query(`create table if not exists nova_videos (
     id text primary key, title text, status text not null default 'rendering', error text, seconds real,
-    data bytea, meta jsonb not null default '{}'::jsonb, created_at timestamptz not null default now())`)
+    data bytea, meta jsonb not null default '{}'::jsonb, created_at timestamptz not null default now()); alter table nova_videos add column if not exists owner_id text not null default 'owner'`)
     .catch((e) => { ready = null; throw e; }));
 
   async function render(id, ffmpeg, images, secondsEach, music) {
@@ -94,18 +94,18 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
         return { id, status: "rendering" };
       } catch (e) { busy = false; throw e; }
     },
-    async createJob({ title, seconds, meta, job }) {
+    async createJob({ title, seconds, meta, job, ownerId = "owner" }) {
       await ensure();
       if (!(await isVerified())) throw httpError(400, "Run the FFmpeg self-test in Studio > Overview first.");
       if (busy) throw httpError(409, "A video is already rendering.");
       busy = true;
       try {
-        const used = await db.query("select count(*)::int as n from nova_videos where status<>'failed' and created_at > now() - interval '1 day'");
+        const used = await db.query("select count(*)::int as n from nova_videos where status<>'failed' and created_at > now() - interval '1 day' and owner_id=$1", [ownerId]);
         if (used.rows[0].n >= dailyLimit) throw httpError(429, `Limit of ${dailyLimit} videos in 24 hours reached.`);
         const ffmpeg = await resolveFfmpeg();
         if (!ffmpeg) throw httpError(500, "FFmpeg was not found.");
         const id = randomUUID();
-        await db.query("insert into nova_videos(id,title,seconds,meta) values($1,$2,$3,$4::jsonb)", [id, title, seconds, JSON.stringify(meta)]);
+        await db.query("insert into nova_videos(id,title,seconds,meta,owner_id) values($1,$2,$3,$4::jsonb,$5)", [id, title, seconds, JSON.stringify(meta), ownerId]);
         (async () => {
           const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nova-scene-"));
           try {
@@ -120,15 +120,15 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
         return { id, status: "rendering" };
       } catch (e) { busy = false; throw e; }
     },
-    async list() {
+    async list(uid = "owner") {
       await ensure();
       // A server restart kills a render: don't leave it "rendering" forever.
       await db.query("update nova_videos set status='failed', error='Interrupted by a server restart' where status='rendering' and created_at < now() - interval '20 minutes'");
-      return (await db.query("select id,title,status,error,seconds,created_at from nova_videos order by created_at desc limit 10")).rows;
+      return (await db.query("select id,title,status,error,seconds,created_at from nova_videos where owner_id=$1 order by created_at desc limit 10", [uid])).rows;
     },
-    async file(id) {
+    async file(id, uid = "owner") {
       await ensure();
-      const r = await db.query("select data from nova_videos where id=$1 and status='ready'", [String(id)]);
+      const r = await db.query("select data from nova_videos where id=$1 and status='ready' and owner_id=$2", [String(id), uid]);
       if (!r.rowCount) throw httpError(404, "Video not ready");
       return { video: `data:video/mp4;base64,${Buffer.from(r.rows[0].data).toString("base64")}` };
     },

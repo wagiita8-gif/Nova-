@@ -63,8 +63,9 @@ export async function encode({ ffmpeg, doc, images, out, rasterize }) {
 
 export function createProjects({ db, library, videos, rasterize }) {
   let ready;
-  const ensure = () => (ready ||= db.query("create table if not exists nova_projects (id text primary key, title text not null, doc jsonb not null, updated_at timestamptz not null default now())").catch((e) => { ready = null; throw e; }));
-  const images = async (doc) => {
+  const ensure = () => (ready ||= db.query("create table if not exists nova_projects (id text primary key, title text not null, doc jsonb not null, updated_at timestamptz not null default now()); alter table nova_projects add column if not exists owner_id text not null default 'owner'").catch((e) => { ready = null; throw e; }));
+  const images = async (doc, uid) => {
+    if (uid !== "owner" && doc.scenes.some((s) => s.layers.some((l) => l.type === "image"))) throw bad("Image uploads for members are not available yet.", 403);
     const out = {};
     for (const l of doc.scenes.flatMap((s) => s.layers).filter((l) => l.type === "image" && l.assetId)) {
       if (out[l.assetId]) continue;
@@ -74,30 +75,30 @@ export function createProjects({ db, library, videos, rasterize }) {
     }
     return out;
   };
-  const get = async (id) => {
+  const get = async (id, uid = "owner") => {
     await ensure();
-    const r = await db.query("select id,title,doc from nova_projects where id=$1", [String(id)]);
+    const r = await db.query("select id,title,doc from nova_projects where id=$1 and owner_id=$2", [String(id), uid]);
     if (!r.rows[0]) throw bad("Project not found", 404);
     return r.rows[0];
   };
   return {
     get,
-    async list() { await ensure(); return (await db.query("select id,title from nova_projects order by updated_at desc limit 30")).rows; },
-    async save({ id, title, doc }) {
+    async list(uid = "owner") { await ensure(); return (await db.query("select id,title from nova_projects where owner_id=$1 order by updated_at desc limit 30", [uid])).rows; },
+    async save({ id, title, doc }, uid = "owner") {
       await ensure();
-      const key = id ? (await get(id)).id : randomUUID();
+      const key = id ? (await get(id, uid)).id : randomUUID();
       const clean = cleanDoc(doc), name = String(title || "Untitled").slice(0, 160);
-      await db.query("insert into nova_projects(id,title,doc) values($1,$2,$3::jsonb) on conflict(id) do update set title=$2, doc=$3::jsonb, updated_at=now()", [key, name, JSON.stringify(clean)]);
+      await db.query("insert into nova_projects(id,title,doc,owner_id) values($1,$2,$3::jsonb,$4) on conflict(id) do update set title=$2, doc=$3::jsonb, updated_at=now()", [key, name, JSON.stringify(clean), uid]);
       return { id: key, title: name, doc: clean };
     },
-    async preview({ doc, t }) {
+    async preview({ doc, t }, uid = "owner") {
       const clean = cleanDoc(doc);
-      const png = await rasterize(frameSvg(clean, num(t, 0, 0, MAX_SECONDS), await images(clean)));
+      const png = await rasterize(frameSvg(clean, num(t, 0, 0, MAX_SECONDS), await images(clean, uid)));
       return { image: `data:image/png;base64,${png.toString("base64")}` };
     },
-    async render(id) {
-      const p = await get(id), doc = cleanDoc(p.doc), imgs = await images(doc);
-      return videos.createJob({ title: p.title, seconds: duration(doc), meta: { method: "scene_animation", projectId: p.id },
+    async render(id, uid = "owner") {
+      const p = await get(id, uid), doc = cleanDoc(p.doc), imgs = await images(doc, uid);
+      return videos.createJob({ ownerId: uid, title: p.title, seconds: duration(doc), meta: { method: "scene_animation", projectId: p.id },
         job: (ffmpeg, out) => encode({ ffmpeg, doc, images: imgs, out, rasterize }) });
     },
   };

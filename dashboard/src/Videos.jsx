@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export function Videos({ call, setNotice }) {
+export function Videos({ call, setNotice, member }) {
   const [images, setImages] = useState([]);
   const [picked, setPicked] = useState([]);
   const [videos, setVideos] = useState([]);
@@ -8,7 +8,7 @@ export function Videos({ call, setNotice }) {
   const [title, setTitle] = useState("");
   const fail = (e) => setNotice(e.message);
   const refresh = () => call("/api/studio/videos").then(setVideos).catch(fail);
-  useEffect(() => { call("/api/studio/assets?status=approved").then(setImages).catch(fail); refresh(); }, []);
+  useEffect(() => { if (!member) call("/api/studio/assets?status=approved").then(setImages).catch(fail); refresh(); }, []);
   const rendering = videos.some((v) => v.status === "rendering");
   useEffect(() => { if (!rendering) return; const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [rendering]);
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(0, 8)));
@@ -16,11 +16,13 @@ export function Videos({ call, setNotice }) {
   const watch = (id) => call(`/api/studio/videos/${id}`).then((r) => setOpen((o) => ({ ...o, [id]: r.video }))).catch(fail);
   return (
     <div>
+      {!member && <>
       <p>Tap approved images in the order you want (up to 8, 3 seconds each). NOVA adds its own music.</p>
       <div className="row">{images.map((a) => <button key={a.id} className={picked.includes(a.id) ? "on" : ""} onClick={() => toggle(a.id)}>
         <img src={a.thumb} alt={a.title || "image"} width="80" /><br />{picked.includes(a.id) ? picked.indexOf(a.id) + 1 : ""}</button>)}</div>
       <input placeholder="Video title" value={title} onChange={(e) => setTitle(e.target.value)} />
       <button disabled={!picked.length || rendering} onClick={make}>{rendering ? "Rendering…" : "Make video"}</button>
+      </>}
       {videos.map((v) => <div className="card" key={v.id}>
         <b>{v.title}</b> <small>{v.status} · {v.seconds}s {v.error || ""}</small>
         {v.status === "ready" && !open[v.id] && <button onClick={() => watch(v.id)}>Watch</button>}

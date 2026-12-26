@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&display=swap");
 :root { color-scheme: light; --bg:#f5f6f8; --card:#fff; --text:#17211b; --muted:#65716a; --accent:#16834a; --line:#e4e9e5; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; }
@@ -68,3 +69,29 @@ button.link { background:none; border:0; padding:0; text-decoration:underline; c
 .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:10px; }
 .asset img, .preview { width:100%; max-width:100%; border-radius:10px; display:block; margin-bottom:6px; }
 .studio h3 { margin:16px 0 6px; }
+
+/* v2 look: violet ink, amber signal */
+:root { color-scheme:light dark; --bg:#f3f2f8; --card:#fff; --text:#1b1633; --muted:#68637f; --accent:#5b3df5; --line:#dfdcea; --flare:#ffb224; --soft:#ece8ff; }
+@media (prefers-color-scheme:dark) { :root { --bg:#141124; --card:#1e1a34; --text:#efedf8; --muted:#a7a2c0; --accent:#7a62ff; --line:#332d52; --soft:#2b2552; }
+  .notice { background:#3a2e10; border-color:#6b541a; } }
+.bubble.you, .conversation.selected, .comment-message.reply { background:var(--soft); }
+h1, h2, h3 { font-family:"Bricolage Grotesque",Inter,sans-serif; line-height:1.15; }
+header h1 { font-size:28px; letter-spacing:0; }
+button, input, select, textarea { min-height:42px; }
+select { padding:9px; border-radius:9px; border:1px solid var(--line); background:var(--card); color:var(--text); font:inherit; }
+:focus-visible { outline:3px solid var(--flare); outline-offset:2px; }
+nav { position:sticky; top:0; z-index:5; flex-wrap:nowrap; overflow-x:auto; padding:8px 0; background:var(--bg); }
+nav button { text-transform:capitalize; border-color:transparent; background:transparent; white-space:nowrap; }
+nav button.on { background:var(--accent); color:#fff; box-shadow:inset 0 -3px var(--flare); }
+.stage { background:#0f0c1d; color:#efedf8; border-radius:16px; padding:12px; text-align:center; margin:9px 0; }
+.stage img { max-width:100%; max-height:55vh; border-radius:8px; }
+.editor select { margin:3px; }
+.login { max-width:380px; margin:8vh auto; padding:22px; }
+.login h1 { font-size:44px; margin:0; } .login label { display:block; margin:12px 0; } .login > button { width:100%; }
+@media(min-width:900px) {
+  .app { max-width:1240px; padding-left:200px; }
+  nav { position:fixed; top:0; bottom:0; left:max(0px, calc(50% - 620px)); width:180px; margin:0; padding:18px 10px; flex-direction:column; }
+  nav button { text-align:left; flex:none; }
+  .editor { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:18px; align-items:start; }
+  .stage { order:2; position:sticky; top:12px; }
+}

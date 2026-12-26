@@ -12,13 +12,13 @@ const options = {
   pose: ["standing", "waving", "pointing", "walking"],
 };
 
-export function Projects({ call, setNotice }) {
+export function Projects({ call, setNotice, member }) {
   const [list, setList] = useState([]), [assets, setAssets] = useState([]);
   const [p, setP] = useState({ title: "My video", doc: { scenes: [scene()] } });
   const [i, setI] = useState(0), [t, setT] = useState(0), [image, setImage] = useState("");
   const fail = (e) => setNotice(e.message);
   const refresh = () => call("/api/studio/projects").then(setList).catch(fail);
-  useEffect(() => { refresh(); call("/api/studio/assets?status=approved").then(setAssets).catch(fail); }, []);
+  useEffect(() => { refresh(); if (!member) call("/api/studio/assets?status=approved").then(setAssets).catch(fail); }, []);
   const scenes = p.doc.scenes, s = scenes[i];
   const edit = (fn) => setP((old) => { const n = structuredClone(old); fn(n.doc.scenes, n); return n; });
   const move = (d) => { if (!scenes[i + d]) return; edit((a) => { [a[i], a[i + d]] = [a[i + d], a[i]]; }); setI(i + d); };
@@ -27,8 +27,13 @@ export function Projects({ call, setNotice }) {
   const render = () => save().then((r) => call(`/api/studio/projects/${r.id}/render`, "POST", {})).then(() => setNotice("Rendering. Find it under Videos.")).catch(fail);
   const open = (id) => id && call(`/api/studio/projects/${id}`).then((r) => { setP(r); setI(0); setImage(""); }).catch(fail);
 
+  useEffect(() => { const wait = setTimeout(preview, 700); return () => clearTimeout(wait); }, [p.doc, t]);
+
   return (
-    <div>
+    <div className="editor">
+      <div className="stage">{image ? <img src={image} alt="Scene preview" /> : <p>Your preview appears here.</p>}
+        <label>Time {t}s <input type="range" min="0" max={scenes.reduce((n, x) => n + x.seconds, 0)} step="0.25" value={t} onChange={(e) => setT(+e.target.value)} /></label></div>
+      <div>
       <select value="" onChange={(e) => open(e.target.value)}><option value="">Open a project</option>{list.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}</select>
       <input value={p.title} onChange={(e) => setP({ ...p, title: e.target.value })} />
       <div className="row">{scenes.map((_, n) => <button key={n} className={n === i ? "on" : ""} onClick={() => setI(n)}>Scene {n + 1}</button>)}
@@ -48,10 +53,9 @@ export function Projects({ call, setNotice }) {
           <label>Size <input type="number" step="0.1" value={l.scale} onChange={(e) => set((x) => { x.scale = +e.target.value; })} /></label>
           <button onClick={() => edit((a) => a[i].layers.splice(j, 1))}>Remove</button></div>;
       })}
-      <div className="row">{Object.keys(layers).map((k) => <button key={k} onClick={() => edit((a) => a[i].layers.push(structuredClone(layers[k])))}>Add {k}</button>)}</div>
-      <label>Preview at {t}s <input type="range" min="0" max={scenes.reduce((n, x) => n + x.seconds, 0)} step="0.25" value={t} onChange={(e) => setT(+e.target.value)} /></label>
-      <div className="row"><button onClick={preview}>Preview frame</button><button onClick={() => save().catch(fail)}>Save project</button><button onClick={render}>Render video</button></div>
-      {image && <img src={image} alt="Preview frame" style={{ width: "100%", maxWidth: 270 }} />}
+      <div className="row">{Object.keys(layers).filter((k) => !member || k !== "image").map((k) => <button key={k} onClick={() => edit((a) => a[i].layers.push(structuredClone(layers[k])))}>Add {k}</button>)}</div>
+      <div className="row"><button onClick={() => save().catch(fail)}>Save project</button><button onClick={render}>Render video</button></div>
+      </div>
     </div>
   );
 }
