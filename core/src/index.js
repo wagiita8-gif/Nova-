@@ -23,6 +23,7 @@ import { createProviderRegistry } from "./studio/providers.js";
 import { registerStudioRoutes } from "./studio/routes.js";
 import sharp from "sharp";
 import { createVideos } from "./studio/video.js";
+import { createProjects } from "./studio/scene.js";
 import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
@@ -106,6 +107,12 @@ const studioProviders = createProviderRegistry();
 const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
 const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
 const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
+const studioProjects = createProjects({ db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
+app.get("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.list())));
+app.post("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.save(req.body || {}))));
+app.post("/api/studio/projects/preview", route(async (req, res) => res.json(await studioProjects.preview(req.body || {}))));
+app.get("/api/studio/projects/:id", route(async (req, res) => res.json(await studioProjects.get(req.params.id))));
+app.post("/api/studio/projects/:id/render", aiLimit, route(async (req, res) => res.status(202).json(await studioProjects.render(req.params.id))));
 registerStudioRoutes(app, { videos: studioVideos, route, aiLimit, syncLimit, library: studioLibrary, story: studioStory, storyAI: studioStoryAI, images: studioImages, providers: studioProviders, kv: { load: kvLoad, save: kvSave }, logEvent });
 
 const composer = createComposer({

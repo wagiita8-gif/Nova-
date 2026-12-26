@@ -94,6 +94,32 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
         return { id, status: "rendering" };
       } catch (e) { busy = false; throw e; }
     },
+    async createJob({ title, seconds, meta, job }) {
+      await ensure();
+      if (!(await isVerified())) throw httpError(400, "Run the FFmpeg self-test in Studio > Overview first.");
+      if (busy) throw httpError(409, "A video is already rendering.");
+      busy = true;
+      try {
+        const used = await db.query("select count(*)::int as n from nova_videos where status<>'failed' and created_at > now() - interval '1 day'");
+        if (used.rows[0].n >= dailyLimit) throw httpError(429, `Limit of ${dailyLimit} videos in 24 hours reached.`);
+        const ffmpeg = await resolveFfmpeg();
+        if (!ffmpeg) throw httpError(500, "FFmpeg was not found.");
+        const id = randomUUID();
+        await db.query("insert into nova_videos(id,title,seconds,meta) values($1,$2,$3,$4::jsonb)", [id, title, seconds, JSON.stringify(meta)]);
+        (async () => {
+          const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nova-scene-"));
+          try {
+            const out = path.join(dir, "out.mp4");
+            await job(ffmpeg.path, out);
+            await db.query("update nova_videos set status='ready', data=$2 where id=$1", [id, await fs.readFile(out)]);
+          } finally { await fs.rm(dir, { recursive: true, force: true }); }
+        })()
+          .catch((e) => db.query("update nova_videos set status='failed', error=$2 where id=$1", [id, e.message.slice(0, 500)]))
+          .catch(() => {})
+          .finally(() => { busy = false; });
+        return { id, status: "rendering" };
+      } catch (e) { busy = false; throw e; }
+    },
     async list() {
       await ensure();
       // A server restart kills a render: don't leave it "rendering" forever.
