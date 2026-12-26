@@ -17,6 +17,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Facebook Page publishing remains available through the existing `FB_PAGE_TOKEN` configuration.
 - Instagram single-image Feed publishing is implemented for the linked professional account, using the same Facebook Page token and the `instagram_content_publish` permission.
 - Instagram media is served through short-lived HMAC-signed URLs and converted to a square JPEG copy; the stored original used by Facebook is unchanged.
+- Studio Videos can assemble 1–8 approved images into a vertical MP4 with optional original NOVA-generated music; it requires the FFmpeg self-test to pass. It does not generate AI video footage or publish videos to social platforms.
 - Official WhatsApp Business Cloud API webhook ingestion and text sending, when configured with the required Meta Business credentials.
 - Production API-key protection, CORS allow-listing and webhook signature verification when configured.
 
@@ -161,4 +162,4 @@ See `COMPOSER.md` for the multi-platform composer (independent content, media an
 
 ## Studio
 
-See `STUDIO.md` for the creative studio (characters, series, graphics, AI images, library, FFmpeg self-test).
+See `STUDIO.md` for the creative studio (characters, series, graphics, AI images, library, basic video composer and FFmpeg self-test).

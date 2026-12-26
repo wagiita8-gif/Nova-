@@ -5,6 +5,8 @@ import { escapeXml as esc, BRAND } from "./brand.js";
 
 export const EXPRESSIONS = ["neutral", "happy", "sad", "angry", "surprised", "wink", "love", "worried"];
 export const FRUITS = ["apple", "banana", "mango", "pear", "lemon", "strawberry", "orange"];
+export const POSES = ["standing", "waving", "pointing", "walking"];
+const POSE_FOR = { happy: "waving", wink: "pointing", love: "waving" };
 export const KINDS = ["fruit", "person", "silhouette"];
 export const ACCESSORIES = ["none", "glasses", "bow", "cap"];
 export const HAIR_STYLES = ["short", "long", "curly", "bald"];
@@ -126,10 +128,28 @@ function fruitSeeds(f) {
   return [[150, 250], [250, 250], [130, 300], [270, 300], [170, 360], [230, 360], [200, 400], [200, 230]].map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="4" ry="6" fill="#fde68a" opacity=".9"/>`).join("");
 }
 
-function fruitGroup(a, e) {
+// Left and right edge of each fruit body, where the arms attach (unscaled body coordinates).
+const SIDES = { apple: [72, 328], pear: [100, 300], lemon: [66, 334], orange: [68, 332], strawberry: [90, 310], mango: [92, 320], banana: [112, 238] };
+function limbs(a, pose) {
+  const [l, r] = SIDES[a.fruit].map((x) => Math.round(x * 0.78 + 44));
+  const L = l + 16, R = r - 16, y = 260;
+  const line = (d) => `<path d="${d}" ${stroke(a.ink, 12)}/>`;
+  const hand = (x, hy) => `<circle cx="${x}" cy="${hy}" r="17" fill="#fff" stroke="${a.ink}" stroke-width="5"/>`;
+  const shoe = (x, sy, dir) => `<ellipse cx="${x + dir * 12}" cy="${sy}" rx="28" ry="15" fill="${a.accent}" stroke="${a.ink}" stroke-width="5"/>`;
+  const down = (x, dir) => line(`M${x} ${y} Q${x + dir * 50} ${y + 20} ${x + dir * 46} ${y + 80}`) + hand(x + dir * 46, y + 80);
+  const left = down(L, -1);
+  const right = pose === "waving" ? line(`M${R} ${y} Q${R + 60} ${y} ${R + 56} ${y - 80}`) + hand(R + 56, y - 80)
+    : pose === "pointing" ? line(`M${R} ${y} L${R + 72} ${y - 16}`) + hand(R + 72, y - 16) : down(R, 1);
+  const legs = pose === "walking"
+    ? line("M175 330 Q160 400 120 450") + shoe(120, 455, -1) + line("M225 330 Q255 395 270 462") + shoe(270, 468, 1)
+    : line("M172 330 L164 462") + shoe(164, 468, -1) + line("M228 330 L236 462") + shoe(236, 468, 1);
+  return legs + left + right;
+}
+
+function fruitGroup(a, e, pose) {
   const sh = SHAPES[a.fruit];
   const body = `<path d="${sh.d}" fill="${a.body}" stroke="#00000040" stroke-width="5" stroke-linejoin="round"/><ellipse cx="${sh.face.x - sh.face.s - 18}" cy="${sh.face.y - 70}" rx="26" ry="14" fill="#fff" opacity=".28" transform="rotate(-30 ${sh.face.x - sh.face.s - 18} ${sh.face.y - 70})"/>`;
-  return `${fruitTop(a.fruit, a)}${body}${fruitSeeds(a.fruit)}${face(sh.face.x, sh.face.y, sh.face.s, a.ink, e, 1.25)}${accessory(a.accessory, sh.face.x, sh.face.y, sh.face.s, a.fruit === "banana" ? 120 : 160, a.ink)}`;
+  return `${limbs(a, pose)}<g transform="translate(44 30) scale(0.78)">${fruitTop(a.fruit, a)}${body}${fruitSeeds(a.fruit)}${face(sh.face.x, sh.face.y, sh.face.s, a.ink, e, 1.25)}${accessory(a.accessory, sh.face.x, sh.face.y, sh.face.s, a.fruit === "banana" ? 120 : 160, a.ink)}</g>`;
 }
 function hairBack(a) {
   if (a.hair === "long") return `<path d="M92 235 Q80 120 200 112 Q320 120 308 235 L318 372 Q300 360 296 310 L104 310 Q100 360 82 372 Z" fill="${a.hairColor}"/>`;
@@ -159,10 +179,11 @@ function silhouetteGroup(a, e) {
 }
 
 /** An SVG fragment for one character at a position and scale. Safe to embed in any larger SVG. */
-export function characterGroup(appearance, { expression = "neutral", x = 0, y = 0, scale = 1 } = {}) {
+export function characterGroup(appearance, { expression = "neutral", pose = null, x = 0, y = 0, scale = 1 } = {}) {
   if (!EXPRESSIONS.includes(expression)) throw bad(`Expression must be one of: ${EXPRESSIONS.join(", ")}`);
   const a = validateAppearance(appearance);
-  const inner = a.kind === "fruit" ? fruitGroup(a, expression) : a.kind === "person" ? personGroup(a, expression) : silhouetteGroup(a, expression);
+  const move = POSES.includes(pose) ? pose : POSE_FOR[expression] || "standing";
+  const inner = a.kind === "fruit" ? fruitGroup(a, expression, move) : a.kind === "person" ? personGroup(a, expression) : silhouetteGroup(a, expression);
   return `<g transform="translate(${x} ${y}) scale(${scale})">${inner}</g>`;
 }
 

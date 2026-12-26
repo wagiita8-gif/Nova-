@@ -1,15 +1,23 @@
-# GitHub placement instructions
+# Uploading the integrated NOVA build
 
-Repository: `wagiita8-gif/Nova-`  
-Recommended branch: `feature/nova-self-promotion-images`
+This is a complete project archive, not a patch. It already includes the base NOVA project, the basic video composer, and the character-limbs update. Do not upload the three source ZIPs separately.
 
-1. Download and extract this ZIP.
-2. Open the repository on GitHub and switch to `feature/nova-self-promotion-images`.
-3. Upload the included `campaign` folder into the repository root, preserving the folder structure.
-4. If GitHub reports that `campaign/nova-self-promotion-launch.md` already exists, replace that file with the included version only if you want this revised campaign copy. Do not create a second copy with a different name.
-5. Commit the files to the feature branch, not `main`.
-6. Do not change Render environment variables or resume publishing as part of this file upload.
+1. Keep a backup of the currently deployed project ZIP/source.
+2. Open the NOVA GitHub repository and switch to the branch you intend to update. Check that this is the branch your Render service is configured to deploy.
+3. Upload `NOVA-v0.6-video-composer-integrated.zip` to the repository root and commit it.
+4. The existing `.github/workflows/unzip.yml` workflow is configured to unpack root-level ZIP uploads, copy the project files into the repository, preserve the existing GitHub Actions workflows, remove the uploaded ZIP, and commit the extracted source. No manual extraction or separate patch upload is needed.
+5. Check the Actions run and the repository files after it completes. The workflow commits to the same branch that received the ZIP.
+6. If Render auto-deploys from that branch, wait for its deploy to finish. No environment-variable changes are required for this feature.
+7. In the deployed NOVA dashboard, open **Studio > Overview** and run the **FFmpeg self-test**. Use **Studio > Videos** only if the result is `verified`.
 
-The SVG is a reusable source graphic. Some publishing flows require PNG or JPEG rather than SVG; if the Facebook publishing adapter rejects SVG, export the SVG to PNG before uploading it to a post. The existing automatic Gemini image-generation code is separate and remains disabled.
+## What this update adds
 
-This package does not implement automatic asset selection or upload from the dashboard. It supplies the content and reusable graphic; wiring a static asset into NOVA's queue/publisher is a separate code task.
+- A Videos tab that assembles 1–8 approved Media Library images into a vertical MP4.
+- Optional original background music synthesized by NOVA.
+- Preview and download of the finished MP4.
+- A limit of three video renders per 24 hours.
+- Character limb/pose artwork updates.
+
+This creates image-based videos; it does not generate AI video footage and does not add TikTok, Instagram Reels, YouTube or Facebook video publishing. Those integrations remain separate work.
+
+Do not commit `.env` files, API tokens, or other credentials.

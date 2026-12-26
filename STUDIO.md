@@ -1,15 +1,16 @@
-# NOVA Studio (v0.6, Phase 1): characters, stories, graphics and AI images, all free
+# NOVA Studio (v0.6): characters, stories, graphics, AI images and a basic video composer
 
 Base: `nova-v0.5-composer.zip`. Scope and reasoning: `NOVA-v0.6-REVISED-SCOPE.md` and `NOVA-v0.6-STUDIO-DESIGN.md`.
 Unchanged and still working: Facebook and Instagram publishing, comments and messages, authentication and rate limits, the scheduler and queue, and the independent per-platform composer. `FB_PAGE_TOKEN` and every existing variable are untouched. No paid API is called anywhere, no payment or advertising code exists, and nothing was deployed or pushed.
 
 ## What it is
 
-A **Studio** tab with four parts:
+A **Studio** tab with five parts:
 - **Overview**: what is on, off and why; providers; how things are made; the **FFmpeg self-test** (see below).
 - **Create**: NOVA-designed graphics (seven templates, six platform sizes, six genre styles) with a preview, then save to the library; AI images when Cloudflare keys exist.
 - **Library**: every asset with how it was made, its licence, approval state and where it is used. Approve, reject, archive, set the licence, upload your own image. The **Compose** tab can attach any approved image per platform.
 - **Series**: Fruit Drama, School Diaries, Life Happens and Mystery Files starter templates (editable), characters with a consistent look, relationships, episodes, a continuity log, and AI help to suggest cast, outline episodes and draft scripts.
+- **Videos**: choose 1–8 approved library images in sequence and render a vertical MP4 with optional original NOVA-generated background music. Preview and download the finished file.
 
 ## What genuinely works in the free launch
 
@@ -25,6 +26,7 @@ A **Studio** tab with four parts:
 | Autonomy gate: sensitive topics always need approval, sexual or dangerous content is blocked | Works as a module and is applied to AI scripts. Automatic production is not switched on yet (Phase 4). |
 | Feature flags: Free on; Medium and Premium defined but off; NOVA Media and the NOVA platform are separate workspaces | Works. Plan only; no payment or ad code. |
 | **FFmpeg self-test** reading the container's real memory and CPU limits, rendering a test clip and returning a verdict | Works. **Must be run on Render to mean anything.** |
+| **Basic assembled video**: approved images combined into a 720×1280 MP4, 2–5 seconds per image, optional original synthesized music, maximum 8 images and 3 videos per 24 hours | Implemented in this update; requires a verified FFmpeg self-test. Local unit tests use a fake FFmpeg executable; Render performance and real FFmpeg output still need live verification. |
 
 ## Depends on an external provider (works only if you configure it)
 
@@ -37,7 +39,7 @@ A **Studio** tab with four parts:
 | Not yet | Phase | Notes |
 |---|---|---|
 | Animated scenes (movement, expressions, lip-flap) | 2 | Free, using the character kit. Locked until the self-test says "verified". |
-| Assembled videos with narration, music, subtitles, transitions, per-scene regeneration | 2 | FFmpeg scene by scene. Narration via Cloudflare MeloTTS; music by NOVA-generated audio or tracks you upload with a licence. |
+| Full video studio: narration, subtitles, transitions, scene editing, per-scene regeneration and richer storyboards | 2 (later increment) | The current Videos tab is a basic image slideshow composer with optional synthesized music; it does not yet provide these advanced features. |
 | Stock photos and clips (Pexels) | 2 | Free key; credit to the creator is expected. |
 | Publishing video (Instagram Reels, Facebook video) | 3 | Meta's video endpoints still to be verified. |
 | Topic discovery, research with sources, automatic scheduled production | 4 | The approval gate already exists. |
@@ -47,11 +49,11 @@ A **Studio** tab with four parts:
 
 ## Honest labels
 
-Every asset has one production method: `template_graphic`, `ai_image`, `uploaded` (Phase 1), later `puppet_animation`, `assembled_video`, `stock`, and `ai_video` (not available). Methods that do not exist yet cannot be selected. A caption that calls something "AI-generated video footage", an "AI-generated image" or "animated" is refused if the asset was not made that way.
+Every asset has one production method: `template_graphic`, `ai_image`, `uploaded`, and `assembled_video` (basic image-based MP4). `puppet_animation`, `stock`, and `ai_video` remain unavailable. Methods that do not exist yet cannot be selected. A caption that calls something "AI-generated video footage", an "AI-generated image" or "animated" is refused if the asset was not made that way.
 
 ## FFmpeg on Render: how to verify it for real
 
-Open **Studio > Overview > Run FFmpeg self-test** on your deployed site. It reports the container's memory limit and CPU share, finds FFmpeg (`FFMPEG_PATH`, the optional `ffmpeg-static` package, then the system), renders a 4-second 720x1280 clip while sampling memory, deletes it, and gives one verdict: **verified**, **too slow**, **too much memory**, **FFmpeg missing**, **not measurable**, or **failed**. Phase 2 video stays locked unless it says verified. Numbers measured on my machine say nothing about Render; the one test that matters is yours. Facts known so far: Render support says memory is what limits FFmpeg jobs, free instances are killed when they exceed it, a Starter instance still has 512 MB, and free instances sleep after 15 idle minutes and lose local files on restart.
+Open **Studio > Overview > Run FFmpeg self-test** on your deployed site. It reports the container's memory limit and CPU share, finds FFmpeg (`FFMPEG_PATH`, the optional `ffmpeg-static` package, then the system), renders a 4-second 720x1280 clip while sampling memory, deletes it, and gives one verdict: **verified**, **too slow**, **too much memory**, **FFmpeg missing**, **not measurable**, or **failed**. Video rendering stays locked unless it says verified. Numbers measured on my machine say nothing about Render; the one test that matters is yours. Facts known so far: Render support says memory is what limits FFmpeg jobs, free instances are killed when they exceed it, a Starter instance still has 512 MB, and free instances sleep after 15 idle minutes and lose local files on restart.
 
 ## Environment variables (all optional)
 
@@ -59,7 +61,7 @@ Open **Studio > Overview > Run FFmpeg self-test** on your deployed site. It repo
 
 ## Database changes
 
-New tables only, created automatically on first use with `create table if not exists`: `nova_assets`, `nova_asset_links`, `nova_series`, `nova_characters`, `nova_character_relationships`, `nova_episodes`, `nova_story_events`. Nothing existing is altered or migrated, so old data is untouched and rolling back means simply not using them. Library images are stored in Postgres (up to 8 MB each, plus a 480 px preview); watch your Neon storage allowance if you keep many. When a library image is used in a post, the post gets its own copy, so deleting the library asset never breaks a scheduled post.
+New tables only, created automatically on first use with `create table if not exists`: `nova_assets`, `nova_asset_links`, `nova_videos`, `nova_series`, `nova_characters`, `nova_character_relationships`, `nova_episodes`, `nova_story_events`. Nothing existing is altered or migrated, so old data is untouched and rolling back means simply not using them. Library images are stored in Postgres (up to 8 MB each, plus a 480 px preview); watch your Neon storage allowance if you keep many. When a library image is used in a post, the post gets its own copy, so deleting the library asset never breaks a scheduled post.
 
 ## New dependency
 
@@ -67,4 +69,4 @@ New tables only, created automatically on first use with `create table if not ex
 
 ## Tests and what they cover
 
-Run here with real `sharp` and real FFmpeg: 168+ backend tests (character art, every template at every size and genre, bundled-font proof, FFmpeg self-test, policy, flags, providers with stubbed HTTP, story validation, AI output checks, composer with library images, studio routes) and 11 dashboard logic tests; 37 render checks of the Studio screens and 21 of the composer; the dashboard bundles; the real `index.js` loads with the studio wired in. Not run here: all SQL (library, stories, composer jobs; 17 database tests wait for CI), the real Express server, `vite build`, Cloudflare, Pexels, Meta, and anything on Render. Treat those as unverified until the GitHub "integration" job is green and you have tried them live.
+The merged update adds five focused video-service tests (including a fake executable render). In this environment, syntax checks pass; the full backend suite currently has three dependency-related failures because `express` and `sharp` are not installed here. The attempted dependency install timed out. The base package previously documented 168+ backend tests (character art, every template at every size and genre, bundled-font proof, FFmpeg self-test, policy, flags, providers with stubbed HTTP, story validation, AI output checks, composer with library images, studio routes) and 11 dashboard logic tests; 37 render checks of the Studio screens and 21 of the composer; the dashboard bundles; the real `index.js` loads with the studio wired in. Not verified in this run: the real Express server, the dashboard production build, SQL against Neon, Cloudflare, Pexels, Meta, and anything on Render. Run the FFmpeg self-test on Render before using the Videos tab. Treat those as unverified until the GitHub "integration" job is green and you have tried them live.

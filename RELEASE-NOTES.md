@@ -1,7 +1,7 @@
 # NOVA v0.6 (Phase 1): Studio
 
 See STUDIO.md (what works, what is provider-dependent, what is not built, environment, database, self-test) and NOVA-v0.6-REVISED-SCOPE.md.
-New Studio tab: series, characters with a consistent look, relationships, episodes and AI story help; designed graphics in platform sizes; optional free AI images (Cloudflare); a media library with provenance, licences and approval; library images in the per-platform composer; honest production labels; feature flags with Free on and paid tiers off; an FFmpeg self-test to run on Render. No paid API, no payment or ad code. Video, animation, narration and music arrive in later phases; AI-generated video footage is not available.
+New Studio tab: series, characters with a consistent look, relationships, episodes and AI story help; designed graphics in platform sizes; optional free AI images (Cloudflare); a media library with provenance, licences and approval; library images in the per-platform composer; honest production labels; feature flags with Free on and paid tiers off; an FFmpeg self-test to run on Render. No paid API, no payment or ad code. A basic image-to-video composer is now included: select approved images, render a vertical MP4 and optionally add original synthesized NOVA music. Full narration, animation and advanced scene editing remain future work; AI-generated video footage is not available.
 
 ---
 
