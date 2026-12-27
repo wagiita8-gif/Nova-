@@ -21,18 +21,38 @@ export function parsePlan(reply) {
 
 /** Accepts the WAV that Gemini 3.8 returns, or raw PCM from older models. Returns mono 16-bit samples. */
 export function toPcm(buf, mimeType = "") {
-  if (buf.toString("ascii", 0, 4) !== "RIFF") return { rate: Number(/rate=(\d+)/.exec(mimeType)?.[1]) || 24000, pcm: buf };
-  let rate = 24000, at = 12;
+  const unsupported = () => bad("Unsupported narration audio format.", 502);
+  const checked = (rate, pcm) => {
+    if (!rate || pcm.length < 2 || pcm.length % 2) throw bad("The narration audio was empty or cut off.", 502);
+    return { rate, pcm };
+  };
+  if (buf.toString("ascii", 0, 4) !== "RIFF") {
+    if (mimeType && !/L16|pcm/i.test(mimeType)) throw unsupported(); // never treat MP3 etc. as samples
+    return checked(Number(/rate=(\d+)/.exec(mimeType)?.[1]) || 24000, buf);
+  }
+  if (buf.toString("ascii", 8, 12) !== "WAVE") throw unsupported();
+  let rate = 0, at = 12;
   while (at + 8 <= buf.length) {
     const id = buf.toString("ascii", at, at + 4), size = buf.readUInt32LE(at + 4);
     if (id === "fmt ") {
-      if (buf.readUInt16LE(at + 10) !== 1 || buf.readUInt16LE(at + 22) !== 16) throw bad("Unsupported narration audio format.", 502);
+      // PCM, mono, 16-bit
+      if (size < 16 || at + 24 > buf.length || buf.readUInt16LE(at + 8) !== 1 || buf.readUInt16LE(at + 10) !== 1 || buf.readUInt16LE(at + 22) !== 16) throw unsupported();
       rate = buf.readUInt32LE(at + 12);
     }
-    if (id === "data") return { rate, pcm: buf.subarray(at + 8, at + 8 + size) };
+    if (id === "data") {
+      if (at + 8 + size > buf.length) throw bad("The narration audio was empty or cut off.", 502);
+      return checked(rate, buf.subarray(at + 8, at + 8 + size));
+    }
     at += 8 + size + (size % 2);
   }
   throw bad("The narration audio was empty.", 502);
+}
+
+function planningReady(env) {
+  const p = (env.AI_PROVIDER || "gemini").toLowerCase();
+  if (p === "openai" || p === "chatgpt") return !!env.OPENAI_API_KEY;
+  if (p === "claude" || p === "anthropic") return !!env.ANTHROPIC_API_KEY;
+  return p === "gemini" && !!(env.GEMINI_API_KEY && env.GEMINI_MODEL);
 }
 
 export function createCreator({ db, chat, images, env = process.env, fetchImpl = globalThis.fetch }) {
@@ -42,8 +62,10 @@ export function createCreator({ db, chat, images, env = process.env, fetchImpl =
     system: 'You write short videos. Reply with JSON only: {"title":"","concept":"","scenes":[{"narration":"","caption":"","visualPrompt":"","seconds":5}]}. Narration is spoken text of at most 30 words. Caption is at most 10 words. visualPrompt describes one picture with no text in it, and repeats character and style details so scenes look consistent. Do not invent facts, quotes or statistics.',
   }));
   return {
+    // "Configured" only: whether the key and quota work is known after a real request.
     status: () => ({
-      narration: !!env.GEMINI_API_KEY,
+      planning: planningReady(env),
+      narration: !!str(env.GEMINI_API_KEY, 500),
       visuals: !!(env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_API_TOKEN),
     }),
     async plan({ topic, seconds = 30, style = "" } = {}) {
@@ -62,12 +84,13 @@ export function createCreator({ db, chat, images, env = process.env, fetchImpl =
       return { visualId: out.assets[0].id, title: out.assets[0].title };
     },
     async narrate({ text, voice = "Kore" } = {}, uid = "owner") {
-      if (!env.GEMINI_API_KEY) throw bad("Narration needs GEMINI_API_KEY on the backend.", 503);
+      const key = str(env.GEMINI_API_KEY, 500);
+      if (!key) throw bad("Narration needs GEMINI_API_KEY on the backend.", 503);
       if (!str(text, 250)) throw bad("Write the narration first.");
       const model = env.NOVA_TTS_MODEL || TTS_MODEL;
       const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY }, signal: AbortSignal.timeout(60_000),
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: str(text, 250) }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { voice: str(voice, 40) || "Kore" } } } }),
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: str(text, 250) }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: str(voice, 40) || "Kore" } } } } }),
       });
       const data = await res.json().catch(() => ({}));
       const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TEMPLATE_FIELDS, buildGraphicSpec } from "./studioLogic.js";
+import { TEMPLATE_FIELDS, buildGraphicSpec, sceneIndex } from "./studioLogic.js";
 
 const form = (over = {}) => ({ title: "", subtitle: "", quote: "", author: "", logline: "", episodeNumber: "", lines: "", characterIds: [], expression: "happy", ...over });
 
@@ -22,4 +22,11 @@ test("episode card takes the series title and a numeric episode number; characte
   assert.deepEqual([e.seriesTitle, e.episodeNumber, e.title, e.characters.length], ["Fruit Drama", 3, "The Breakup", 1]);
   assert.equal(buildGraphicSpec("episode_card", form({ title: "x", episodeNumber: "abc" })).episodeNumber, undefined);
   assert.deepEqual(buildGraphicSpec("character_card", form({ characterIds: ["c9"], expression: "love" })), { characterId: "c9", expression: "love" });
+});
+
+test("late AI results follow their scene, or are dropped if it changed", () => {
+  const a = { narration: "a", audioId: "" }, b = { narration: "b", audioId: "" };
+  assert.equal(sceneIndex([a, b], 0, a, ["narration", "audioId"]), 0);
+  assert.equal(sceneIndex([b, a], 0, a, ["narration", "audioId"]), 1);
+  assert.equal(sceneIndex([b], 0, a, ["narration", "audioId"]), -1);
 });

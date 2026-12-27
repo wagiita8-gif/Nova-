@@ -13,3 +13,9 @@ export function buildGraphicSpec(template, f, series) {
   if (template === "episode_card" && series) spec.seriesTitle = series.title;
   return spec;
 }
+
+// AI results arrive late. Find the scene that asked, even if it was moved meanwhile; -1 if it changed or is gone.
+export function sceneIndex(scenes, n, asked, keys) {
+  const same = (s) => !!s && keys.every((k) => s[k] === asked[k]);
+  return same(scenes[n]) ? n : scenes.findIndex(same);
+}

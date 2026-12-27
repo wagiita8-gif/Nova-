@@ -19,7 +19,7 @@ export function createProviderRegistry({ env = process.env, fetchImpl = globalTh
         ],
         designed_graphics: [{ id: "nova-templates", available: true, reason: null, cost: "Free, runs inside NOVA", usedFor: "template_graphic" }],
         character_art: [{ id: "nova-character-kit", available: true, reason: null, cost: "Free, runs inside NOVA", usedFor: "template_graphic" }],
-        tts: [{ id: "cloudflare-melotts", available: false, reason: "Narration arrives in Phase 2", cost: "Free Workers AI allowance (planned)" }],
+        tts: [{ id: "gemini-tts", available: !!env.GEMINI_API_KEY?.trim(), reason: env.GEMINI_API_KEY?.trim() ? null : "Set GEMINI_API_KEY", cost: "Uses your Gemini quota; check Google's pricing", usedFor: "narration" }],
         stock: [{ id: "pexels", available: false, reason: "Stock footage arrives in Phase 2 (needs a free Pexels key)", cost: "Free key (rate limited)" }],
         music: [{ id: "nova-synth-audio", available: false, reason: "Generated music arrives in Phase 2", cost: "Free, runs inside NOVA" }],
         video_generation: [{ id: "none", available: false, reason: "No dependable free provider exists. The slot is reserved; slideshows are never labelled as AI video.", cost: "n/a" }],

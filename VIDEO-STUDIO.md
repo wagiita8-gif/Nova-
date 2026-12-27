@@ -46,3 +46,16 @@ NOT tested: real Gemini or Cloudflare calls, real Neon, live routes, Vite build,
 - AI drafts can be used inside your videos without approval; publishing them still needs approval.
 - No direct "post this video" to social platforms yet. Download and upload it.
 - Members can build and render, but not use AI features.
+
+## v0.7.1 fixes and how to verify narration
+
+- TTS voice is sent as `prebuiltVoiceConfig.voiceName` (also works with older TTS models set in NOVA_TTS_MODEL).
+- Only mono 16-bit PCM/WAV is accepted; empty or cut-off audio is an error.
+- `GEMINI_MODEL=gemini-2.0-flash` was shut down on June 1, 2026. Set a current model on Render.
+- "Configured" in the dashboard means the key is present, not that a request has succeeded.
+
+Mocked (no keys, no network): `cd core && npm test` (includes a real FFmpeg render in test/studio/pipeline.test.js).
+
+Real APIs, NOT yet run:
+1. `cd core && GEMINI_API_KEY=... node scripts/live-tts.mjs`, then play narration.wav.
+2. After deploying: `NOVA_URL=... NOVA_API_KEY=... node scripts/live-e2e.mjs`, then play nova-live.mp4.

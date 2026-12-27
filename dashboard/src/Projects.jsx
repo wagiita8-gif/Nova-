@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { sceneIndex } from "./studioLogic.js";
 
 const scene = () => ({ seconds: 5, background: "#1d3557", layers: [], narration: "", caption: "", visualPrompt: "", visualId: "", audioId: "", transition: "fade" });
 const fresh = () => ({ title: "My video", doc: { format: "9:16", style: "", captions: true, music: "calm", musicVolume: 0.3, voice: "Kore", scenes: [scene()] } });
@@ -56,8 +57,12 @@ export function Projects({ call, setNotice, member }) {
   const ai = (name, body) => call(`/api/studio/creator/${name}`, "POST", body);
   const run = async (label, fn) => { setBusy(label); try { await fn(); } catch (e) { fail(e); } setBusy(""); };
   const patch = (n, values) => edit((a) => { Object.assign(a[n], values); });
-  const makeVisual = async (n, sc) => { const r = await ai("visual", { prompt: sc.visualPrompt, style: p.doc.style }); patch(n, { visualId: r.visualId }); await loadImages(); };
-  const makeVoice = async (n, sc) => { const r = await ai("narrate", { text: sc.narration, voice: p.doc.voice }); patch(n, { audioId: r.audioId, audioSeconds: r.seconds, seconds: Math.min(15, Math.max(sc.seconds, Math.ceil(r.seconds + 0.4))) }); };
+  const attach = (n, asked, keys, values) => edit((a) => { const x = a[sceneIndex(a, n, asked, keys)]; if (x) Object.assign(x, values(x)); });
+  const makeVisual = async (n, sc) => { const r = await ai("visual", { prompt: sc.visualPrompt, style: p.doc.style }); attach(n, sc, ["visualPrompt", "visualId"], () => ({ visualId: r.visualId })); await loadImages(); };
+  const makeVoice = async (n, sc) => {
+    const voice = p.doc.voice, r = await ai("narrate", { text: sc.narration, voice });
+    attach(n, sc, ["narration", "audioId"], (x) => ({ audioId: r.audioId, audioSeconds: r.seconds, seconds: Math.min(15, Math.max(x.seconds, Math.ceil(r.seconds + 0.4))) }));
+  };
   const plan = () => run("Writing the plan…", async () => {
     const r = await ai("plan", { topic, seconds: length, style: p.doc.style });
     setP((old) => ({ title: r.title, doc: { ...old.doc, scenes: r.scenes } })); setI(0); setNotice(r.concept || "Plan ready. Edit it, then make visuals and narration.");
@@ -70,7 +75,7 @@ export function Projects({ call, setNotice, member }) {
     }
     setNotice("Done. Check each scene, then Render video.");
   });
-  const rewrite = () => run("Rewriting…", async () => { const r = await ai("rewrite", { title: p.title, scene: s }); patch(i, { ...r, visualId: "", audioId: "" }); });
+  const rewrite = () => run("Rewriting…", async () => { const r = await ai("rewrite", { title: p.title, scene: s }); attach(i, s, ["narration", "caption", "visualPrompt"], () => ({ ...r, visualId: "", audioId: "" })); });
   const duplicate = () => { edit((a) => a.splice(i + 1, 0, structuredClone(a[i]))); setI(i + 1); };
   const scenes = p.doc.scenes, s = scenes[i];
   const edit = (fn) => setP((old) => { const n = structuredClone(old); fn(n.doc.scenes, n); return n; });
@@ -91,16 +96,16 @@ export function Projects({ call, setNotice, member }) {
       <button onClick={() => { setP(fresh()); setI(0); setImage(""); }}>New project</button>
       <label>Title <input value={p.title} onChange={(e) => setP({ ...p, title: e.target.value })} /></label>
       <div className="row">
-        {[["format", ["9:16", "1:1", "16:9"]], ["music", ["calm", "off"]], ["voice", ["Kore", "Puck"]]].map(([k, v]) => <label key={k}>{k} <select value={p.doc[k] || v[0]} onChange={(e) => setP({ ...p, doc: { ...p.doc, [k]: e.target.value } })}>{v.map((o) => <option key={o}>{o}</option>)}</select></label>)}
+        {[["format", ["9:16", "1:1", "16:9"]], ["music", ["calm", "off"]], ["voice", ["Kore", "Puck"]]].map(([k, v]) => <label key={k}>{k} <select value={p.doc[k] || v[0]} onChange={(e) => setP({ ...p, doc: { ...p.doc, [k]: e.target.value, ...(k === "voice" ? { scenes: p.doc.scenes.map((x) => ({ ...x, audioId: "" })) } : {}) } })}>{v.map((o) => <option key={o}>{o}</option>)}</select></label>)}
         <label><input type="checkbox" checked={p.doc.captions !== false} onChange={(e) => setP({ ...p, doc: { ...p.doc, captions: e.target.checked } })} /> Captions</label></div>
       <label>Visual style <input value={p.doc.style || ""} placeholder="e.g. warm 3D cartoon" onChange={(e) => setP({ ...p, doc: { ...p.doc, style: e.target.value } })} /></label>
       {!member && <div className="card"><b>Create with AI</b>
         <textarea value={topic} placeholder="Topic or idea" onChange={(e) => setTopic(e.target.value)} />
         <div className="row"><label>Seconds <input type="number" min="10" max="60" value={length} onChange={(e) => setLength(+e.target.value)} /></label>
-          <button disabled={!!busy || topic.trim().length < 3} onClick={plan}>Plan video (replaces scenes)</button>
+          <button disabled={!!busy || can.planning === false || topic.trim().length < 3} onClick={plan}>Plan video (replaces scenes)</button>
           <button disabled={!!busy || !(can.visuals || can.narration)} onClick={makeAll}>Make missing visuals + narration</button></div>
         {busy && <small role="status">{busy}</small>}
-        {can.visuals === false && <small> AI visuals need the Cloudflare keys.</small>}{can.narration === false && <small> Narration needs GEMINI_API_KEY.</small>}</div>}
+        {can.planning === false && <small> Planning needs your AI provider key and model.</small>}{can.visuals === false && <small> AI visuals need the Cloudflare keys.</small>}{can.narration === false && <small> Narration needs GEMINI_API_KEY.</small>}</div>}
       <div className="row">{scenes.map((_, n) => <button key={n} className={n === i ? "on" : ""} onClick={() => setI(n)}>Scene {n + 1}</button>)}
         <button onClick={() => { edit((a) => a.push(scene())); setI(scenes.length); }}>Add scene</button></div>
       <div className="row"><button onClick={duplicate}>Duplicate scene</button><button onClick={() => move(-1)}>Move earlier</button><button onClick={() => move(1)}>Move later</button>

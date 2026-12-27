@@ -9,7 +9,16 @@ const call = async (path, body) => {
   if (!r.ok) throw new Error(`${path}: ${d.error || r.status}`);
   return d;
 };
-const p = await call("/api/studio/projects", { title: "Live render test", doc: { scenes: [{ seconds: 3, caption: "Scene one" }, { seconds: 3, caption: "Scene two", background: "#5b3df5", transition: "slide" }] } });
+// REAL AI: one plan, two images, two narrations. Uses your quotas.
+const plan = await call("/api/studio/creator/plan", { topic: "why the sky is blue", seconds: 10 });
+const scenes = plan.scenes.slice(0, 2);
+for (const [n, s] of scenes.entries()) {
+  s.visualId = (await call("/api/studio/creator/visual", { prompt: s.visualPrompt })).visualId;
+  const voice = await call("/api/studio/creator/narrate", { text: s.narration });
+  s.audioId = voice.audioId;
+  console.log(`scene ${n + 1}: image ok, narration ${voice.seconds}s`);
+}
+const p = await call("/api/studio/projects", { title: "Live pipeline test", doc: { scenes, music: "off" } });
 const { id } = await call(`/api/studio/projects/${p.id}/render`, {});
 for (;;) {
   await new Promise((r) => setTimeout(r, 5000));
@@ -19,4 +28,4 @@ for (;;) {
   if (v.status === "ready") break;
 }
 await writeFile("nova-live.mp4", Buffer.from((await call(`/api/studio/videos/${id}`)).video.split(",")[1], "base64"));
-console.log("PASS: nova-live.mp4");
+console.log("PASS: nova-live.mp4 written. Play it: each voice should match its picture and caption.");
