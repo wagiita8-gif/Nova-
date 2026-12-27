@@ -30,10 +30,10 @@ This update connects existing code paths and adds the first persistent manager a
 
 ## Voice
 - Dashboard: tap-to-speak using the browser SpeechRecognition API where supported; transcript is shown for review before sending. Optional browser speech synthesis reads NOVA replies aloud.
-- Android companion: tap-to-talk via Android speech recognition, sends the text to `/api/chat`, keeps a conversation ID, and speaks NOVA's reply using Android TextToSpeech. The API key is encrypted with Android Keystore.
-- Android API key is encrypted with Android Keystore.
-- Wake-word / always-listening mode is not implemented. Microphone activation requires a visible tap.
-- Android source has not been compiled in this environment; build it with Android Studio before installing.
+- Android companion v0.3.0: hands-free, turn-based conversation while the app is visibly open in the foreground. Android SpeechRecognizer captures a turn, `/api/chat` returns NOVA's response, Android TextToSpeech speaks it, and listening resumes automatically.
+- Added Start hands-free / Stop listening controls and voice stop commands. The Android API key remains encrypted with Android Keystore.
+- Microphone use stops when the app leaves the foreground. Wake-word (“Hey NOVA”) activation, background/lock-screen listening, barge-in interruption and Android system actions are not implemented.
+- Android source has not been compiled in this environment; build it with Android Studio and test on the target phone before installing.
 
 ## Validation performed
 - Core JavaScript syntax checks passed for the changed backend files.
@@ -73,3 +73,10 @@ The chat tool layer now also accepts explicit “create an animation/video about
 - AI-directed films are normalized to distinct voice identities even if the model omits or duplicates a voice.
 - Export generates dialogue audio with the assigned voice for that specific speaker; existing per-speaker audio envelopes continue to drive only that speaker's mouth.
 - Not included: audition/preview buttons for voices, voice cloning, or phoneme/viseme-accurate lip-sync.
+
+
+## NOVA v0.7.5 — Voice Assistant foundation (2026-12-27)
+- Replaced one-shot Android speech activity flow with a native SpeechRecognizer session that automatically cycles through listen → send → speak → listen while the app is foregrounded.
+- Added explicit stop control and voice stop phrases. Stops microphone capture when app leaves foreground.
+- This is not an always-on Siri replacement: no wake phrase, background microphone service, lock-screen support, or speech barge-in is included.
+- Android build and physical-device testing remain required.

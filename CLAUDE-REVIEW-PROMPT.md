@@ -1,4 +1,4 @@
-# Independent NOVA review — v0.7.4 distinct-character-voice build
+# Independent NOVA review — v0.7.5 Voice Assistant + character voices build
 
 You are the independent second reviewer. Review this ZIP as source code, not as a marketing brief. Do not assume a feature works because a button or endpoint exists.
 
@@ -88,3 +88,7 @@ Do not push to GitHub, deploy, or change external accounts. Do not rewrite the p
 - Confirm `core/src/studio/films.js` calls Gemini TTS separately for every dialogue event using the correct cast member's voice, and that each resulting audio clip is associated with the correct character for lip-sync.
 - Check behavior for large casts, old saved films, changing a character's voice after narration has been generated, and TTS failures/quota limits.
 - Confirm the UI and docs do not imply that the user can clone voices or audition voices before export.
+
+
+## v0.7.5 Android hands-free voice review
+Review `companion-android/app/src/main/java/com/nova/companion/MainActivity.kt`, its manifest, Gradle config and README. Verify SpeechRecognizer lifecycle and callback sequencing; ensure no duplicate concurrent recognition sessions; confirm errors/timeouts recover without tight loops; ensure stop command, Stop button, permission denial, activity pause/destroy, TTS success/error and network failure all leave the microphone and request state consistent. Check that listening only runs while the activity is foregrounded and that no background microphone claim is made. Verify conversation ID persistence, authenticated API request and Keystore encryption remain intact. Build with Android Gradle if available; otherwise state why not. Test on a physical Android device, including locale availability and the target Tecno device. Explicitly report that wake-word activation, background/lock-screen operation, barge-in and native system actions are still absent. Do not push, deploy or alter external accounts.

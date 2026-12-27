@@ -1,3 +1,7 @@
+# NOVA — v0.7.5 development build
+
+Latest update: Android Companion adds hands-free, turn-based voice conversation while the app is visibly open. It is not an always-listening wake-word assistant; see `companion-android/README.md` for exact limits and setup. Character-specific Gemini voices and audio-driven animation lip movement are also included; see `RELEASE-NOTES.md`.
+
 # NOVA — local development build
 
 NOVA is being developed as a modular AI assistant, conversation archive, messaging hub and social publishing scheduler. This package is an offline working copy; it does not push changes to GitHub.

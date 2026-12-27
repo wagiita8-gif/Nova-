@@ -1,3 +1,12 @@
+# NOVA v0.7.5 — Voice Assistant foundation
+
+- Android Companion now supports a hands-free, turn-based voice session while the app remains visibly open in the foreground.
+- Uses Android SpeechRecognizer for each user turn, sends recognized text to the authenticated NOVA `/api/chat` endpoint, speaks replies using Android TextToSpeech, then automatically resumes listening.
+- Added explicit Start hands-free / Stop listening controls and voice commands “stop listening” / “stop NOVA”.
+- Listening stops when the app leaves the foreground. This release does not include an always-on wake phrase, background microphone service, lock-screen operation, or barge-in interruption.
+- Android app version: 0.3.0. No backend schema or environment-variable changes.
+- Android build/device validation remains outstanding because the Android Gradle toolchain is unavailable in this environment.
+
 # NOVA v0.6 (Phase 1): Studio
 
 See STUDIO.md (what works, what is provider-dependent, what is not built, environment, database, self-test) and NOVA-v0.6-REVISED-SCOPE.md.
