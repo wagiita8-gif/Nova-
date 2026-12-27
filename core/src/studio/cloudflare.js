@@ -16,10 +16,9 @@ export function createCloudflareImageProvider({ env = process.env, fetchImpl = g
       if (!env.CLOUDFLARE_API_TOKEN) return "CLOUDFLARE_API_TOKEN is not set";
       return null;
     },
-    async generate({ prompt, steps = 4, seed }) {
+    async generate({ prompt, steps = 4 }) {
       if (!this.available()) throw Object.assign(new Error(this.unavailableReason()), { statusCode: 503 });
       const body = { prompt: String(prompt || "").slice(0, 2000), steps: Math.min(Math.max(Number.parseInt(steps, 10) || 4, 1), 8) };
-      if (Number.isInteger(seed)) body.seed = seed;
       if (!body.prompt.trim()) throw Object.assign(new Error("A prompt is required"), { statusCode: 400 });
       const res = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CLOUDFLARE_ACCOUNT_ID)}/ai/run/${MODEL}`, {
         method: "POST",
@@ -38,7 +37,7 @@ export function createCloudflareImageProvider({ env = process.env, fetchImpl = g
       if (typeof b64 !== "string" || !b64) throw Object.assign(new Error("Cloudflare returned no image"), { statusCode: 502 });
       const buffer = Buffer.from(b64, "base64");
       if (buffer.length < 1000 || !buffer.subarray(0, 3).equals(JPEG)) throw Object.assign(new Error("Cloudflare returned data that is not a JPEG image"), { statusCode: 502 });
-      return { data: buffer, mimeType: "image/jpeg", meta: { provider: this.id, model: MODEL, steps: body.steps, ...(body.seed !== undefined ? { seed: body.seed } : {}) } };
+      return { data: buffer, mimeType: "image/jpeg", meta: { provider: this.id, model: MODEL, steps: body.steps } };
     },
   };
 }

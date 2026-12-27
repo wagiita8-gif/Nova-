@@ -1,6 +1,5 @@
 // AI image creation with a hard daily cap. Never silently switches provider. A used slot stays used even when generation
 // fails, so a broken provider can never loop into extra usage.
-import { randomInt } from "node:crypto";
 import { buildImagePrompt } from "./cloudflare.js";
 import { genreStyle } from "./brand.js";
 
@@ -21,9 +20,8 @@ export function createImageService({ provider, library, reserveDaily, logEvent =
       let stopped = null;
       for (let i = 0; i < count; i++) {
         if (!(await reserveDaily(limit, `studio:${today()}`))) { stopped = `Daily AI image limit reached (${limit}). It resets at 00:00 UTC. Use designed graphics or uploads meanwhile.`; break; }
-        const seed = randomInt(1, 2 ** 31 - 1);
         try {
-          const img = await provider.generate({ prompt: full, steps: 4, seed });
+          const img = await provider.generate({ prompt: full, steps: 4 });
           const asset = await library.saveAsset({ method: "ai_image", provider: provider.id, title: title || text.slice(0, 80), prompt: full, mimeType: img.mimeType, data: img.data, meta: { ...img.meta, genre, variation: i + 1 } });
           await library.linkAsset({ assetId: asset.id, seriesId, characterId, role: "ai_image" });
           assets.push(asset);

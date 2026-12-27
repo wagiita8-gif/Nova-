@@ -99,7 +99,8 @@ test("Cloudflare provider: needs both keys, reports why, sends the token only as
   assert.equal(r.mimeType, "image/jpeg");
   assert.ok(!cap.url.includes("SECRET")); assert.equal(cap.opts.headers.Authorization, "Bearer SECRET");
   const sent = JSON.parse(cap.opts.body);
-  assert.equal(sent.steps, 8); assert.equal(sent.seed, 7);
+  assert.equal(sent.steps, 8); assert.equal(Object.hasOwn(sent, "seed"), false);
+  assert.deepEqual(Object.keys(sent).sort(), ["prompt", "steps"]);
   assert.match(cap.url, /accounts\/acc1\/ai\/run\/@cf\/black-forest-labs\/flux-1-schnell$/);
 });
 test("Cloudflare provider: quota errors say so and never imply a paid fallback; bad data is rejected", async () => {
