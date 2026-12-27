@@ -17,3 +17,22 @@ test("lip-sync envelope rejects unsupported audio data", () => {
   assert.throws(() => buildLipSyncEnvelope(Buffer.alloc(0), 24000), /Voice audio was empty/);
   assert.throws(() => buildLipSyncEnvelope(Buffer.from([1]), 24000), /Voice audio was empty/);
 });
+
+test("film export requests a separate Gemini voice for each speaking character", async () => {
+  const { createFilms } = await import("../../src/studio/films.js");
+  const { DEMO_FILM } = await import("../../src/studio/demo-film.js");
+  const film = structuredClone(DEMO_FILM);
+  film.scenes[0].shots[0].events.push(
+    { who: "leo", type: "say", at: 1, dur: 1, text: "Hello there" },
+    { who: "ava", type: "say", at: 3, dur: 1, text: "Hi Leo" },
+  );
+  const calls = [], clips = [];
+  const db = { query: async (sql) => sql.includes("select film") ? { rows: [{ film }] } : { rows: [], rowCount: 1 } };
+  const videos = { assertReady: async () => {}, createJob: async (job) => { clips.push(job); return { id: "job-1" }; } };
+  const service = createFilms({ db, videos, rasterize: async () => Buffer.alloc(0),
+    narrate: async ({ text, voice }) => { calls.push({ text, voice }); return { audioId: `audio-${calls.length}`, seconds: 0.8 }; },
+    audio: async () => ({ rate: 24000, pcm: Buffer.alloc(24000 * 2) }),
+  });
+  await service.render("film-1", "owner", { includeVoices: true });
+  assert.deepEqual(calls, [{ text: "Hello there", voice: "Kore" }, { text: "Hi Leo", voice: "Puck" }]);
+});

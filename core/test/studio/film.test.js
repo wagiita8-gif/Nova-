@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { frame, stateAt, validateFilm, filmDuration } from "../../src/studio/film.js";
+import { frame, stateAt, validateFilm, filmDuration, ensureDistinctVoices } from "../../src/studio/film.js";
 import { legDrop } from "../../src/studio/rig.js";
 import { characterGroup } from "../../src/studio/characterArt.js";
 import { cleanDoc, frameSvg } from "../../src/studio/scene.js";
@@ -109,4 +109,24 @@ test("a finished voice clip does not fall back to fake preview mouth movement", 
   const afterVoice = frame(film, 1.2, { audioClips: shortTrack });
   const silentTrack = frame(film, 1.2, { audioClips: [{ who: "leo", at: 1, envelope: [0, 0, 0] }] });
   assert.equal(afterVoice, silentTrack);
+});
+
+
+test("every character can keep a distinct, supported voice assignment", () => {
+  const film = structuredClone(DEMO_FILM);
+  ensureDistinctVoices(film);
+  assert.equal(film.cast[0].voice, "Kore");
+  assert.equal(film.cast[1].voice, "Puck");
+  assert.equal(new Set(film.cast.map((c) => c.voice)).size, film.cast.length);
+  assert.equal(validateFilm(film), film);
+});
+
+test("duplicate explicit character voices are rejected until reassigned", () => {
+  const film = structuredClone(DEMO_FILM);
+  film.cast[0].voice = "Kore";
+  film.cast[1].voice = "Kore";
+  assert.throws(() => validateFilm(film), /Each character needs a different voice/);
+  ensureDistinctVoices(film);
+  assert.notEqual(film.cast[0].voice, film.cast[1].voice);
+  assert.equal(validateFilm(film), film);
 });

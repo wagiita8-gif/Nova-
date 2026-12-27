@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { validateFilm, filmDuration, frame } from "./film.js";
+import { validateFilm, ensureDistinctVoices, filmDuration, frame } from "./film.js";
 
 const FPS = 12, MAX_SECONDS = 90, LIP_SYNC_RATE = 30;
 const bad = (m, statusCode = 400) => Object.assign(new Error(m), { statusCode });
@@ -98,12 +98,13 @@ export function createFilms({ db, videos, rasterize, narrate, audio }) {
     await ensure();
     const r = await db.query("select film from nova_films where id=$1 and owner_id=$2", [String(id), ownerId]);
     if (!r.rows[0]) throw bad("Film not found", 404);
-    return r.rows[0].film;
+    return ensureDistinctVoices(r.rows[0].film);
   };
   return {
     get,
     async list(ownerId = "owner") { await ensure(); return (await db.query("select id,title,updated_at from nova_films where owner_id=$1 order by updated_at desc limit 30", [ownerId])).rows; },
     async save(film, ownerId = "owner") {
+      ensureDistinctVoices(film);
       validateFilm(film);
       await ensure();
       const id = randomUUID();
@@ -111,6 +112,7 @@ export function createFilms({ db, videos, rasterize, narrate, audio }) {
       return { id };
     },
     async update(id, film, ownerId = "owner") {
+      ensureDistinctVoices(film);
       validateFilm(film);
       await ensure();
       const result = await db.query("update nova_films set title=$3,film=$4::jsonb,updated_at=now() where id=$1 and owner_id=$2 returning id",
@@ -119,7 +121,7 @@ export function createFilms({ db, videos, rasterize, narrate, audio }) {
       return { id: String(id) };
     },
     async render(id, ownerId = "owner", { includeVoices = true } = {}) {
-      const film = validateFilm(await get(id, ownerId)), seconds = filmDuration(film);
+      const film = validateFilm(ensureDistinctVoices(await get(id, ownerId))), seconds = filmDuration(film);
       if (seconds > MAX_SECONDS) throw bad(`Keep the film to ${MAX_SECONDS} seconds or less.`);
       if (typeof videos.assertReady === "function") await videos.assertReady();
       const audioClips = [];

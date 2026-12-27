@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { frame, filmDuration } from "./engine/film.js";
+import { frame, filmDuration, VOICE_NAMES, ensureDistinctVoices } from "./engine/film.js";
 import { DEMO_FILM } from "./engine/demo-film.js";
 import { call } from "./App.jsx";
 
@@ -8,7 +8,7 @@ const GESTURES = ["wave", "point", "shrug", "cheer", "hips", "startle"];
 
 export function Animation() {
   const [time, setTime] = useState(0), [playing, setPlaying] = useState(false);
-  const [film, setFilm] = useState(DEMO_FILM), [prompt, setPrompt] = useState(""), [status, setStatus] = useState("");
+  const [film, setFilm] = useState(() => ensureDistinctVoices(structuredClone(DEMO_FILM))), [prompt, setPrompt] = useState(""), [status, setStatus] = useState("");
   const [filmId, setFilmId] = useState(""), [busy, setBusy] = useState(false);
   const [renderId, setRenderId] = useState(""), [renderState, setRenderState] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -91,6 +91,17 @@ export function Animation() {
     setFilm((current) => {
       const next = structuredClone(current);
       Object.assign(next.scenes[selectedEvent.sceneIndex].shots[selectedEvent.shotIndex].events[selectedEvent.eventIndex], patch);
+      return next;
+    });
+    setVideoUrl("");
+  };
+
+  const updateCharacterVoice = (characterId, voice) => {
+    setFilm((current) => {
+      const next = structuredClone(current);
+      const character = next.cast.find((item) => item.id === characterId);
+      if (!character) return current;
+      character.voice = voice;
       return next;
     });
     setVideoUrl("");
@@ -202,6 +213,17 @@ export function Animation() {
           {charactersInScene.map((c) => <option key={c.id} value={c.id}>{c.name || c.id}</option>)}
         </select>
       </div>
+      <section className="card" aria-label="Character voice assignments">
+        <h3>Character voices</h3>
+        <p>Each character keeps their own Gemini voice. Dialogue is generated with that character’s selected voice on every export.</p>
+        {film.cast.map((c) => <label key={`voice-${c.id}`}>
+          {c.name || c.id} voice
+          <select aria-label={`${c.name || c.id} voice`} value={c.voice || "Kore"} onChange={(e) => updateCharacterVoice(c.id, e.target.value)}>
+            {VOICE_NAMES.filter((voice) => voice === c.voice || !film.cast.some((other) => other.id !== c.id && other.voice === voice)).map((voice) => <option key={voice} value={voice}>{voice}</option>)}
+          </select>
+          <small>Unique voice assignment · saved with this film</small>
+        </label>)}
+      </section>
       {film.cast.map((c) => {
         const trackEvents = timelineItems.filter((e) => e.who === c.id && e.dur !== undefined);
         return <div key={c.id}><small>{c.name}</small><div className="track">

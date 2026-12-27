@@ -1,4 +1,4 @@
-# Independent NOVA review — v0.7.3 lip-sync build
+# Independent NOVA review — v0.7.4 distinct-character-voice build
 
 You are the independent second reviewer. Review this ZIP as source code, not as a marketing brief. Do not assume a feature works because a button or endpoint exists.
 
@@ -78,3 +78,13 @@ Return:
 5. A clear verdict: ready for controlled testing, not ready, or ready for deployment.
 
 Do not push to GitHub, deploy, or change external accounts. Do not rewrite the project unless specifically asked. Be direct and evidence-based; do not inflate completion percentages.
+
+
+### v0.7.4 character voice identity checks
+- Inspect `ensureDistinctVoices` in `core/src/studio/film.js`: confirm stable, unique, supported voice assignment and safe behavior for older films.
+- Confirm `dashboard/src/Animation.jsx` exposes one voice selector per cast member and prevents two characters from selecting the same voice.
+- Confirm voice selections are persisted by save/update and restored by load.
+- Confirm `core/src/studio/director.js` normalizes AI output when voice fields are absent or duplicated.
+- Confirm `core/src/studio/films.js` calls Gemini TTS separately for every dialogue event using the correct cast member's voice, and that each resulting audio clip is associated with the correct character for lip-sync.
+- Check behavior for large casts, old saved films, changing a character's voice after narration has been generated, and TTS failures/quota limits.
+- Confirm the UI and docs do not imply that the user can clone voices or audition voices before export.

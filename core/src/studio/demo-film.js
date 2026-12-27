@@ -9,8 +9,8 @@ export const DEMO_FILM = {
   version: 1,
   title: "Sour morning",
   cast: [
-    { id: "leo", name: "Leo Lemon", appearance: { kind: "fruit", fruit: "lemon", accessory: "cap" } },
-    { id: "ava", name: "Ava Apple", appearance: { kind: "fruit", fruit: "apple", accessory: "glasses" } },
+    { id: "leo", name: "Leo Lemon", voice: "Kore", appearance: { kind: "fruit", fruit: "lemon", accessory: "cap" } },
+    { id: "ava", name: "Ava Apple", voice: "Puck", appearance: { kind: "fruit", fruit: "apple", accessory: "glasses" } },
   ],
   scenes: [{
     start: { leo: { x: -140 }, ava: { x: 1100 } },

@@ -10,3 +10,11 @@ test("a directed film shows dialogue", async () => {
   const made = await directFilm("x", async () => JSON.stringify(film));
   assert.match(frame(made, 0.5), /Hi &lt;Ava&gt;/);
 });
+
+
+test("AI-directed characters receive separate default voices when the model omits them", async () => {
+  const film = structuredClone(DEMO_FILM);
+  film.cast.forEach((character) => delete character.voice);
+  const made = await directFilm("x", async () => JSON.stringify(film));
+  assert.deepEqual(made.cast.map((c) => c.voice), ["Kore", "Puck"]);
+});

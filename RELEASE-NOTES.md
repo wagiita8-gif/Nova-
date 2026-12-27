@@ -86,3 +86,12 @@ See `README.md` for unsupported and credential-gated features. This is a consoli
 - The live preview uses an approximate mouth-motion guide; the exported MP4 uses the actual generated voice waveform.
 - Limitation: this is waveform/energy-driven lip movement, not phoneme- or viseme-accurate lip-sync. Word-level caption highlighting is not implemented.
 - Focused lip-sync and film tests: 16 passed.
+
+
+## NOVA v0.7.4 — distinct character voice identities
+- Added a Character voices panel in Animation Studio. Each cast member can be assigned their own supported Gemini prebuilt voice; a voice already assigned to another character is unavailable in the other character's selector.
+- Voice assignments are stored on the film's cast entries and persist when the editable film is saved and reopened.
+- AI-directed films now receive deterministic distinct defaults when the model omits voices or accidentally repeats one. Older saved films are upgraded in memory on load and receive assignments when saved.
+- MP4 export generates each dialogue event using the speaking character's own voice selection, stores/retrieves that audio separately, and retains speaker-specific waveform lip movement.
+- Added regression coverage for unique assignments, AI-director defaults, duplicate rejection, and per-speaker TTS calls during export.
+- Limitation: voices are selected from Gemini's supported prebuilt voice inventory. This is not voice cloning; preview audition before export is not yet available.

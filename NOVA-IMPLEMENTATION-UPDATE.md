@@ -65,3 +65,11 @@ The chat tool layer now also accepts explicit “create an animation/video about
 - Live preview uses a clearly identified approximate timing guide because the final generated voice waveform is only available during export.
 - This is audio-energy-driven mouth movement, not phoneme/viseme alignment. Exact consonant/vowel mouth shapes and word-level caption highlighting remain future work.
 - Added tests for silence/loudness envelope extraction, mouth aperture bounds, speaker-specific audio-driven frames, and captions during quiet portions of speech.
+
+
+## v0.7.4 distinct character voices (27 Dec 2026)
+- Every cast member now has a saved, unique Gemini prebuilt voice assignment in Animation Studio.
+- Character voice selectors prevent assigning the same voice to two cast members. Existing films without voice metadata receive stable defaults (Kore, Puck, then other supported voices) when loaded/saved.
+- AI-directed films are normalized to distinct voice identities even if the model omits or duplicates a voice.
+- Export generates dialogue audio with the assigned voice for that specific speaker; existing per-speaker audio envelopes continue to drive only that speaker's mouth.
+- Not included: audition/preview buttons for voices, voice cloning, or phoneme/viseme-accurate lip-sync.

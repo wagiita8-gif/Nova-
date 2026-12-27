@@ -18,16 +18,37 @@ export const GESTURES = {
   startle: { left: [110, 45], right: [110, 45], hop: 40, lean: -6 },
 };
 const bad = (m) => Object.assign(new Error(m), { statusCode: 400 });
+
+/** Give every cast member a stable, distinct Gemini voice. Existing assignments win. */
+export function ensureDistinctVoices(film) {
+  const used = new Set();
+  const preferred = ["Kore", "Puck", "Aoede", "Fenrir", "Leda", "Charon"];
+  for (let i = 0; i < (film.cast || []).length; i++) {
+    const character = film.cast[i];
+    if (character.voice && VOICE_NAMES.includes(character.voice) && !used.has(character.voice)) {
+      used.add(character.voice);
+      continue;
+    }
+    const next = [...preferred, ...VOICE_NAMES].find((voice) => !used.has(voice));
+    if (!next) throw bad(`NOVA supports up to ${VOICE_NAMES.length} characters with distinct voices.`);
+    character.voice = next;
+    used.add(next);
+  }
+  return film;
+}
 const num = (v, name, lo, hi) => { if (typeof v !== "number" || !Number.isFinite(v) || v < lo || v > hi) throw bad(`${name} must be a number from ${lo} to ${hi}.`); return v; };
 
 /** Throws a clear message for anything the engine cannot perform. */
 export function validateFilm(film) {
   if (film?.version !== FILM_VERSION) throw bad(`Film version must be ${FILM_VERSION}.`);
   const ids = new Set();
+  const assignedVoices = new Set();
   for (const c of film.cast || []) {
     if (!c.id || ids.has(c.id)) throw bad("Every cast member needs a unique id.");
     ids.add(c.id);
     if (c.voice && !VOICE_NAMES.includes(c.voice)) throw bad(`Voice must be one of: ${VOICE_NAMES.join(", ")}.`);
+    if (c.voice && assignedVoices.has(c.voice)) throw bad(`Each character needs a different voice. ${c.voice} is already assigned.`);
+    if (c.voice) assignedVoices.add(c.voice);
     if (!["fruit", "person"].includes(validateAppearance(c.appearance).kind)) throw bad("Only fruit and person characters can be animated so far.");
   }
   if (!ids.size || !film.scenes?.length) throw bad("A film needs a cast and at least one scene.");

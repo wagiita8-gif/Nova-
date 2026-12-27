@@ -1,5 +1,5 @@
 // One prompt -> a validated film.
-import { validateFilm } from "./film.js";
+import { validateFilm, ensureDistinctVoices } from "./film.js";
 import { DEMO_FILM } from "./demo-film.js";
 import { chatWithHistory } from "../brain.js";
 
@@ -9,5 +9,5 @@ export async function directFilm(prompt, ask = chatWithHistory) {
   let film;
   try { film = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)); }
   catch { throw Object.assign(new Error("The AI did not return a usable film. Try again."), { statusCode: 502 }); }
-  return validateFilm(film);
+  return validateFilm(ensureDistinctVoices(film));
 }
