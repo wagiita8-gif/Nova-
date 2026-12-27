@@ -69,18 +69,19 @@ function brows(cx, cy, s, ink, kind) {
 const eye = (x, y, r, ink, px = 0, py = 0, pr = 7) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r + 2}" fill="#fff" stroke="${ink}" stroke-width="4"/><circle cx="${x + px}" cy="${y + py}" r="${pr}" fill="${ink}"/><circle cx="${x + px + 2}" cy="${y + py - 2}" r="2.2" fill="#fff"/>`;
 const heart = (x, y, k = 1) => `<path transform="translate(${x} ${y}) scale(${k})" d="M0 8 C-22 -8 -14 -26 0 -14 C14 -26 22 -8 0 8 Z" fill="#e11d48"/>`;
 
-function eyes(cx, cy, s, ink, e) {
+function eyes(cx, cy, s, ink, e, blink = false, look = 0) {
   const L = cx - s, R = cx + s;
+  if (blink) return [L, R].map((x) => `<path class="blink" d="M${x - 14} ${cy} Q${x} ${cy + 9} ${x + 14} ${cy}" ${stroke(ink)}/>`).join("");
   const closedHappy = (x) => `<path d="M${x - 14} ${cy + 5} Q${x} ${cy - 15} ${x + 14} ${cy + 5}" ${stroke(ink)}/>`;
   switch (e) {
     case "happy": return closedHappy(L) + closedHappy(R);
-    case "wink": return eye(L, cy, 15, ink, 2, 1) + closedHappy(R);
+    case "wink": return eye(L, cy, 15, ink, 2 + look, 1) + closedHappy(R);
     case "love": return heart(L, cy) + heart(R, cy);
-    case "surprised": return eye(L, cy, 20, ink, 0, 0, 5) + eye(R, cy, 20, ink, 0, 0, 5);
-    case "sad": return eye(L, cy, 15, ink, 0, 6) + eye(R, cy, 15, ink, 0, 6);
-    case "angry": return eye(L, cy, 15, ink, 4, 2) + eye(R, cy, 15, ink, -4, 2);
-    case "worried": return eye(L, cy, 14, ink, 0, -2, 6) + eye(R, cy, 14, ink, 0, -2, 6);
-    default: return eye(L, cy, 16, ink, 2, 1) + eye(R, cy, 16, ink, 2, 1);
+    case "surprised": return eye(L, cy, 20, ink, 0 + look, 0, 5) + eye(R, cy, 20, ink, 0 + look, 0, 5);
+    case "sad": return eye(L, cy, 15, ink, 0 + look, 6) + eye(R, cy, 15, ink, 0 + look, 6);
+    case "angry": return eye(L, cy, 15, ink, 4 + look, 2) + eye(R, cy, 15, ink, -4 + look, 2);
+    case "worried": return eye(L, cy, 14, ink, 0 + look, -2, 6) + eye(R, cy, 14, ink, 0 + look, -2, 6);
+    default: return eye(L, cy, 16, ink, 2 + look, 1) + eye(R, cy, 16, ink, 2 + look, 1);
   }
 }
 function mouth(cx, y, ink, e) {
@@ -95,13 +96,13 @@ function mouth(cx, y, ink, e) {
     default: return `<path d="M${cx - 18} ${y} L${cx + 18} ${y}" ${stroke(ink)}/>`;
   }
 }
-function face(cx, cy, s, ink, e, k = 1) {
-  const inner = faceInner(cx, cy, s, ink, e);
+function face(cx, cy, s, ink, e, k = 1, blink = false, look = 0) {
+  const inner = faceInner(cx, cy, s, ink, e, blink, look);
   return k === 1 ? inner : `<g transform="translate(${cx} ${cy}) scale(${k}) translate(${-cx} ${-cy})">${inner}</g>`;
 }
-function faceInner(cx, cy, s, ink, e) {
+function faceInner(cx, cy, s, ink, e, blink, look) {
   const blush = e === "happy" || e === "love" || e === "wink" ? `<circle cx="${cx - s - 18}" cy="${cy + 30}" r="13" fill="#fb7185" opacity=".45"/><circle cx="${cx + s + 18}" cy="${cy + 30}" r="13" fill="#fb7185" opacity=".45"/>` : "";
-  return `${blush}${brows(cx, cy, s, ink, e)}${eyes(cx, cy, s, ink, e)}${mouth(cx, cy + 62, ink, e)}`;
+  return `${blush}${brows(cx, cy, s, ink, e)}${eyes(cx, cy, s, ink, e, blink, look)}${mouth(cx, cy + 62, ink, e)}`;
 }
 function accessory(a, cx, cy, s, top, ink) {
   if (a === "glasses") return `<g ${stroke(ink, 5)}><circle cx="${cx - s}" cy="${cy}" r="26"/><circle cx="${cx + s}" cy="${cy}" r="26"/><path d="M${cx - s + 26} ${cy} L${cx + s - 26} ${cy}"/></g>`;
@@ -129,7 +130,7 @@ function fruitSeeds(f) {
 }
 
 // Left and right edge of each fruit body, where the arms attach (unscaled body coordinates).
-const SIDES = { apple: [72, 328], pear: [100, 300], lemon: [66, 334], orange: [68, 332], strawberry: [90, 310], mango: [92, 320], banana: [112, 238] };
+export const SIDES = { apple: [72, 328], pear: [100, 300], lemon: [66, 334], orange: [68, 332], strawberry: [90, 310], mango: [92, 320], banana: [112, 238] };
 function limbs(a, pose) {
   const [l, r] = SIDES[a.fruit].map((x) => Math.round(x * 0.78 + 44));
   const L = l + 16, R = r - 16, y = 260;
@@ -146,11 +147,13 @@ function limbs(a, pose) {
   return legs + left + right;
 }
 
-function fruitGroup(a, e, pose) {
+/** A fruit's body, face and accessory without limbs, in the 400 x 500 design box. Shared by stills and the animation rig. */
+export function fruitBody(a, e, { blink = false, look = 0 } = {}) {
   const sh = SHAPES[a.fruit];
   const body = `<path d="${sh.d}" fill="${a.body}" stroke="#00000040" stroke-width="5" stroke-linejoin="round"/><ellipse cx="${sh.face.x - sh.face.s - 18}" cy="${sh.face.y - 70}" rx="26" ry="14" fill="#fff" opacity=".28" transform="rotate(-30 ${sh.face.x - sh.face.s - 18} ${sh.face.y - 70})"/>`;
-  return `${limbs(a, pose)}<g transform="translate(44 30) scale(0.78)">${fruitTop(a.fruit, a)}${body}${fruitSeeds(a.fruit)}${face(sh.face.x, sh.face.y, sh.face.s, a.ink, e, 1.25)}${accessory(a.accessory, sh.face.x, sh.face.y, sh.face.s, a.fruit === "banana" ? 120 : 160, a.ink)}</g>`;
+  return `<g transform="translate(44 30) scale(0.78)">${fruitTop(a.fruit, a)}${body}${fruitSeeds(a.fruit)}${face(sh.face.x, sh.face.y, sh.face.s, a.ink, e, 1.25, blink, look)}${accessory(a.accessory, sh.face.x, sh.face.y, sh.face.s, a.fruit === "banana" ? 120 : 160, a.ink)}</g>`;
 }
+const fruitGroup = (a, e, pose, blink) => `${limbs(a, pose)}${fruitBody(a, e, { blink })}`;
 function hairBack(a) {
   if (a.hair === "long") return `<path d="M92 235 Q80 120 200 112 Q320 120 308 235 L318 372 Q300 360 296 310 L104 310 Q100 360 82 372 Z" fill="${a.hairColor}"/>`;
   if (a.hair === "curly") return [[110, 170], [150, 128], [200, 112], [250, 128], [290, 170], [100, 225], [300, 225]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="44" fill="${a.hairColor}"/>`).join("");
@@ -161,13 +164,13 @@ function hairFront(a) {
   if (a.hair === "curly") return `<path d="M104 205 Q150 150 200 160 Q250 150 296 205 Q250 175 200 182 Q150 175 104 205 Z" fill="${a.hairColor}"/>`;
   return "";
 }
-function personGroup(a, e) {
+function personGroup(a, e, blink) {
   return `${hairBack(a)}
     <path d="M92 500 Q92 372 200 358 Q308 372 308 500 Z" fill="${a.outfit}" stroke="#00000030" stroke-width="4"/>
     <rect x="176" y="318" width="48" height="52" rx="14" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
     <circle cx="102" cy="240" r="17" fill="${a.skin}" stroke="#00000030" stroke-width="3"/><circle cx="298" cy="240" r="17" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
     <circle cx="200" cy="236" r="100" fill="${a.skin}" stroke="#00000030" stroke-width="4"/>
-    ${hairFront(a)}${face(200, 244, 42, a.ink, e)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}`;
+    ${hairFront(a)}${face(200, 244, 42, a.ink, e, 1, blink)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}`;
 }
 function silhouetteGroup(a, e) {
   const eyeShape = (x) => ({ angry: `<path d="M${x - 14} ${252} L${x + 12} ${262} L${x + 14} ${270} L${x - 12} ${264} Z" fill="#fff"/>`, surprised: `<ellipse cx="${x}" cy="262" rx="13" ry="16" fill="#fff"/>`, happy: `<path d="M${x - 13} 266 Q${x} 248 ${x + 13} 266" ${stroke("#fff", 5)}/>`, sad: `<ellipse cx="${x}" cy="266" rx="12" ry="8" fill="#fff"/>`, worried: `<ellipse cx="${x}" cy="262" rx="11" ry="13" fill="#fff"/>` }[e] || `<ellipse cx="${x}" cy="262" rx="12" ry="9" fill="#fff"/>`);
@@ -179,11 +182,11 @@ function silhouetteGroup(a, e) {
 }
 
 /** An SVG fragment for one character at a position and scale. Safe to embed in any larger SVG. */
-export function characterGroup(appearance, { expression = "neutral", pose = null, x = 0, y = 0, scale = 1 } = {}) {
+export function characterGroup(appearance, { expression = "neutral", pose = null, x = 0, y = 0, scale = 1, blink = false } = {}) {
   if (!EXPRESSIONS.includes(expression)) throw bad(`Expression must be one of: ${EXPRESSIONS.join(", ")}`);
   const a = validateAppearance(appearance);
   const move = POSES.includes(pose) ? pose : POSE_FOR[expression] || "standing";
-  const inner = a.kind === "fruit" ? fruitGroup(a, expression, move) : a.kind === "person" ? personGroup(a, expression) : silhouetteGroup(a, expression);
+  const inner = a.kind === "fruit" ? fruitGroup(a, expression, move, blink) : a.kind === "person" ? personGroup(a, expression, blink) : silhouetteGroup(a, expression);
   return `<g transform="translate(${x} ${y}) scale(${scale})">${inner}</g>`;
 }
 

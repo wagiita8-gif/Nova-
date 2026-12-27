@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { synthMusic } from "./video.js";
-import { characterGroup, EXPRESSIONS, FRUITS, POSES } from "./characterArt.js";
+import { characterGroup, EXPRESSIONS, FRUITS, POSES, ACCESSORIES } from "./characterArt.js";
 
 export const W = 540, H = 960, FPS = 12, MAX_SECONDS = 90;
 export const FORMATS = { "9:16": [540, 960], "1:1": [720, 720], "16:9": [960, 540] };
@@ -28,7 +28,7 @@ export function cleanDoc(doc) {
       const base = { type, from, to: point(l.to, from), scale: num(l.scale, 1, 0.1, 3) };
       if (type === "text") return { ...base, text: String(l.text ?? "").slice(0, 60), color: color(l.color, "#ffffff") };
       if (type === "image") return { ...base, assetId: String(l.assetId ?? "") };
-      return { ...base, fruit: pick(l.fruit, FRUITS), expression: pick(l.expression, EXPRESSIONS), pose: pick(l.pose, POSES) };
+      return { ...base, accessory: pick(l.accessory, ACCESSORIES), body: color(l.body, undefined), accent: color(l.accent, undefined), fruit: pick(l.fruit, FRUITS), expression: pick(l.expression, EXPRESSIONS), pose: pick(l.pose, POSES) };
     }),
   }));
   if (!scenes.length) throw bad("Add at least one scene.");
@@ -62,8 +62,8 @@ export function frameSvg(doc, t, images = {}) {
     if (l.type === "text") return `<text x="${x}" y="${y}" font-family="sans-serif" font-weight="bold" font-size="${40 * l.scale}" fill="${l.color}">${esc(l.text)}</text>`;
     if (l.type === "image") return images[l.assetId] ? `<image x="${x}" y="${y}" width="${400 * l.scale}" height="${400 * l.scale}" href="${images[l.assetId]}"/>` : "";
     y += Math.sin(local * Math.PI * (l.pose === "walking" ? 4 : 1)) * (l.pose === "walking" ? 12 : 4); // step bounce / breathing
-    const blink = l.expression === "neutral" && local % 2.5 > 2.35 ? "wink" : l.expression;
-    return characterGroup({ kind: "fruit", fruit: l.fruit }, { expression: blink, pose: l.pose, x, y, scale: l.scale });
+    const blink = l.expression === "neutral" && local % 2.5 > 2.35;
+    return characterGroup({ kind: "fruit", fruit: l.fruit, accessory: l.accessory, body: l.body, accent: l.accent }, { expression: l.expression, blink, pose: l.pose, x, y, scale: l.scale });
   }).join("");
   const [w, h] = FORMATS[doc.format] || FORMATS["9:16"];
   const z = s.zoom ? 1 + 0.08 * p : 1;

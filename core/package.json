@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/index.js",
     "test": "node --test",
+    "sync-engine": "node scripts/sync-engine.mjs",
     "check": "for f in src/*.js src/platforms/*.js src/connectors/*.js src/studio/*.js; do node --check \"$f\" || exit 1; done"
   },
   "dependencies": {

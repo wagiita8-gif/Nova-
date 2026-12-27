@@ -12,7 +12,9 @@ const options = {
   fruit: ["apple", "banana", "mango", "pear", "lemon", "strawberry", "orange"],
   expression: ["neutral", "happy", "sad", "angry", "surprised", "wink", "love", "worried"],
   pose: ["standing", "waving", "pointing", "walking"],
+  accessory: ["none", "glasses", "bow", "cap"],
 };
+const CAST = { "Mia Mango": { fruit: "mango", accessory: "bow" }, "Benny Banana": { fruit: "banana", accessory: "none" }, "Ava Apple": { fruit: "apple", accessory: "glasses" }, "Leo Lemon": { fruit: "lemon", accessory: "cap" } };
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const toBase64 = (file) => new Promise((resolve, reject) => {
@@ -126,6 +128,8 @@ export function Projects({ call, setNotice, member }) {
         return <div className="card" key={j}><b>{l.type}</b>
           {l.type === "text" && <input value={l.text} onChange={(e) => set((x) => { x.text = e.target.value; })} />}
           {l.type === "image" && <select value={l.assetId} onChange={(e) => set((x) => { x.assetId = e.target.value; })}><option value="">Choose image</option>{assets.map((a) => <option key={a.id} value={a.id}>{a.title || a.id}</option>)}</select>}
+          {l.type === "character" && <><select value="" onChange={(e) => set((x) => { if (CAST[e.target.value]) { Object.assign(x, CAST[e.target.value]); delete x.body; delete x.accent; } })}><option value="">Pick a cast member</option>{Object.keys(CAST).map((n) => <option key={n}>{n}</option>)}</select>
+            {[["body", "Body colour"], ["accent", "Accent colour"]].map(([k, label]) => <label key={k}>{label} <input type="color" value={l[k] || "#888888"} onChange={(e) => set((x) => { x[k] = e.target.value; })} /></label>)}</>}
           {l.type === "character" && Object.entries(options).map(([k, v]) => <select key={k} value={l[k]} onChange={(e) => set((x) => { x[k] = e.target.value; })}>{v.map((o) => <option key={o}>{o}</option>)}</select>)}
           {["from", "to"].map((end) => <div className="row" key={end}>{end === "from" ? "Start" : "End"}
             {["x", "y"].map((k) => <label key={k}>{k} <input type="number" value={l[end][k]} onChange={(e) => set((x) => { x[end][k] = +e.target.value; })} /></label>)}</div>)}
