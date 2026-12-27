@@ -164,14 +164,16 @@ function hairFront(a) {
   if (a.hair === "curly") return `<path d="M104 205 Q150 150 200 160 Q250 150 296 205 Q250 175 200 182 Q150 175 104 205 Z" fill="${a.hairColor}"/>`;
   return "";
 }
-function personGroup(a, e, blink) {
-  return `${hairBack(a)}
-    <path d="M92 500 Q92 372 200 358 Q308 372 308 500 Z" fill="${a.outfit}" stroke="#00000030" stroke-width="4"/>
-    <rect x="176" y="318" width="48" height="52" rx="14" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
+/** Person head and torso for the jointed animation rig. Arms and legs are supplied by rig.js. */
+export function personBody(a, e, { blink = false, look = 0 } = {}) {
+  return `<g transform="translate(44 30) scale(0.78)">${hairBack(a)}
+    <path d="M112 372 Q118 350 154 340 L246 340 Q282 350 288 372 L310 450 L90 450 Z" fill="${a.outfit}" stroke="#00000030" stroke-width="4"/>
+    <rect x="176" y="308" width="48" height="58" rx="14" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
     <circle cx="102" cy="240" r="17" fill="${a.skin}" stroke="#00000030" stroke-width="3"/><circle cx="298" cy="240" r="17" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
     <circle cx="200" cy="236" r="100" fill="${a.skin}" stroke="#00000030" stroke-width="4"/>
-    ${hairFront(a)}${face(200, 244, 42, a.ink, e, 1, blink)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}`;
+    ${hairFront(a)}${face(200, 244, 42, a.ink, e, 1, blink, look)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}</g>`;
 }
+function personGroup(a, e, blink) { return personBody(a, e, { blink }); }
 function silhouetteGroup(a, e) {
   const eyeShape = (x) => ({ angry: `<path d="M${x - 14} ${252} L${x + 12} ${262} L${x + 14} ${270} L${x - 12} ${264} Z" fill="#fff"/>`, surprised: `<ellipse cx="${x}" cy="262" rx="13" ry="16" fill="#fff"/>`, happy: `<path d="M${x - 13} 266 Q${x} 248 ${x + 13} 266" ${stroke("#fff", 5)}/>`, sad: `<ellipse cx="${x}" cy="266" rx="12" ry="8" fill="#fff"/>`, worried: `<ellipse cx="${x}" cy="262" rx="11" ry="13" fill="#fff"/>` }[e] || `<ellipse cx="${x}" cy="262" rx="12" ry="9" fill="#fff"/>`);
   return `<path d="M70 500 Q74 352 200 338 Q326 352 330 500 Z" fill="${a.coat}" stroke="${a.rim}" stroke-width="4"/>

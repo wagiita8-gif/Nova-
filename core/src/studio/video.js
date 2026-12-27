@@ -67,6 +67,11 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
   }
 
   return {
+    async assertReady() {
+      if (!(await isVerified())) throw httpError(400, "Run the FFmpeg self-test in Studio > Overview first.");
+      if (!(await resolveFfmpeg())) throw httpError(500, "FFmpeg was not found.");
+      return true;
+    },
     async create({ assetIds, secondsEach = 3, title, music = true }) {
       await ensure();
       if (!(await isVerified())) throw httpError(400, "Run the FFmpeg self-test in Studio > Overview first.");

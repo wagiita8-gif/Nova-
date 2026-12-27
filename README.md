@@ -17,7 +17,10 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Facebook Page publishing remains available through the existing `FB_PAGE_TOKEN` configuration.
 - Instagram single-image Feed publishing is implemented for the linked professional account, using the same Facebook Page token and the `instagram_content_publish` permission.
 - Instagram media is served through short-lived HMAC-signed URLs and converted to a square JPEG copy; the stored original used by Facebook is unchanged.
-- Studio Videos can assemble 1–8 approved images into a vertical MP4 with optional original NOVA-generated music; it requires the FFmpeg self-test to pass. It does not generate AI video footage or publish videos to social platforms.
+- Studio Videos can assemble 1–8 approved images into a vertical MP4 with optional original NOVA-generated music; it requires the FFmpeg self-test to pass.
+- Prompt-directed Animation can save/reopen a film, edit dialogue/gestures/expressions/walks on a scene timeline, and export an H.264 MP4 through FFmpeg. It supports the current fruit/person rigs and park set. Dialogue can be voiced with Gemini TTS and mixed into the MP4; lip movement is a timed flap, not phoneme-level sync. Music beds, sound effects and AI-generated footage are not part of this renderer.
+- Personal Manager foundations include owner-scoped persistent projects and tasks, a Projects & Tasks dashboard, and chat commands to create/list/start/complete tasks and projects. Saved manager records are included as context in NOVA chats.
+- Dashboard tap-to-speak is available in supported browsers; optional speech synthesis reads NOVA's replies aloud. The Android companion has a native tap-to-talk flow that sends voice transcripts to NOVA chat and speaks the reply.
 - Official WhatsApp Business Cloud API webhook ingestion and text sending, when configured with the required Meta Business credentials.
 - Production API-key protection, CORS allow-listing and webhook signature verification when configured.
 
@@ -32,8 +35,8 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - ChatGPT and Claude API calls are supported when the user supplies their own API keys. This does not give NOVA access to conversations stored inside the ChatGPT or Claude consumer apps.
 - Meta AI is import-only here. There is no general public API for reading a user's private Meta AI app history.
 - External AI conversation histories can be imported through the JSON import endpoint. It accepts NOVA's generic message format, ChatGPT export conversation objects with a `mapping`, and message arrays such as `chat_messages` where available. Import is a snapshot, not live synchronization.
-- The chat tool layer supports a small set of explicit commands. It is not yet a general autonomous agent with unrestricted natural-language tool calling.
-- Android APK automation, accessibility interaction, screen understanding, contact sync and background notification handling are not implemented in this package.
+- The chat tool layer supports explicit commands for publishing, projects and tasks. It is not yet a general autonomous agent with unrestricted natural-language tool calling, automatic memory extraction, proactive planning or push reminders.
+- Android wake-word listening, floating overlay, accessibility interaction, screen understanding, contact sync and system-level device automation are not implemented. The companion's microphone activates only after a visible tap.
 - Authentication is a single-owner API-key gate, not a multi-user login/account system. Do not expose the backend publicly without a strong secret and HTTPS.
 - Conversation data is stored in PostgreSQL. At-rest encryption, per-contact consent workflows, configurable retention policies and multi-user isolation still need further work.
 

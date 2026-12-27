@@ -7,6 +7,7 @@ export const FILM_VERSION = 1;
 export const WIDTH = 960, HEIGHT = 540, GROUND = 470, SIZE = 0.6;
 export const SETS = ["park"];
 export const EVENT_TYPES = ["enter", "walk", "exit", "look", "gesture", "expression", "say"];
+export const VOICE_NAMES = ["Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Aoede", "Autonoe", "Callirrhoe", "Charon", "Despina", "Enceladus", "Erinome", "Fenrir", "Gacrux", "Iapetus", "Kore", "Laomedeia", "Leda", "Orus", "Puck", "Pulcherrima", "Rasalgethi", "Sadachbia", "Sadaltager", "Schedar", "Sulafat", "Umbriel", "Vindemiatrix", "Zephyr", "Zubenelgenubi"];
 // [leftShoulder, leftElbow], [rightShoulder, rightElbow], lean, hop. "point" uses the arm on the target's side.
 export const GESTURES = {
   wave: { right: [125, 40], shake: 22 },
@@ -26,7 +27,8 @@ export function validateFilm(film) {
   for (const c of film.cast || []) {
     if (!c.id || ids.has(c.id)) throw bad("Every cast member needs a unique id.");
     ids.add(c.id);
-    if (validateAppearance(c.appearance).kind !== "fruit") throw bad("Only fruit characters can be animated so far.");
+    if (c.voice && !VOICE_NAMES.includes(c.voice)) throw bad(`Voice must be one of: ${VOICE_NAMES.join(", ")}.`);
+    if (!["fruit", "person"].includes(validateAppearance(c.appearance).kind)) throw bad("Only fruit and person characters can be animated so far.");
   }
   if (!ids.size || !film.scenes?.length) throw bad("A film needs a cast and at least one scene.");
   for (const scene of film.scenes) {

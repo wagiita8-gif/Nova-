@@ -29,6 +29,25 @@ test("the demo is a valid 30-second film", () => {
   assert.equal(validateFilm(DEMO_FILM), DEMO_FILM);
   assert.equal(filmDuration(DEMO_FILM), 30);
 });
+test("voice choices are limited to supported Gemini prebuilt voices", () => {
+  const voiced = structuredClone(DEMO_FILM);
+  voiced.cast[0].voice = "Kore";
+  assert.equal(validateFilm(voiced), voiced);
+  voiced.cast[0].voice = "unknown";
+  assert.throws(() => validateFilm(voiced), /Voice must be one of/);
+});
+
+test("person characters use the jointed rig and render without broken SVG values", () => {
+  const humanFilm = structuredClone(DEMO_FILM);
+  humanFilm.cast[0].name = "Maya";
+  humanFilm.cast[0].appearance = { kind: "person", skin: "#8d5524", hair: "curly", hairColor: "#24150f", outfit: "#2563eb", accessory: "glasses" };
+  assert.equal(validateFilm(humanFilm), humanFilm);
+  const svg = frame(humanFilm, 2);
+  assert.match(svg, /#8d5524/);
+  assert.match(svg, /#2563eb/);
+  assert.doesNotMatch(svg, /NaN|undefined|Infinity/);
+});
+
 test("the same input gives the same frame, with no broken numbers", () => {
   for (let t = 0; t <= 30; t += 0.25) {
     const a = frame(DEMO_FILM, t);

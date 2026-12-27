@@ -27,7 +27,7 @@ export function registerStudioRoutes(app, s) {
       workspace: ctx.workspace,
       tiers: Object.fromEntries(Object.entries(TIERS).map(([k, v]) => [k, { ...v, limits: TIER_LIMITS[k] }])),
       features: allFeatureStatuses(ctx),
-      methods: Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [k, { label: v.label, available: v.available }])),
+      methods: Object.fromEntries(Object.entries(METHODS).map(([k, v]) => [k, { label: v.label, available: k === "puppet_animation" ? v.available && ctx.ffmpegVerified : v.available }])),
       providers: providers.status(),
       ffmpeg: ctx.diag ? { at: ctx.diag.at, source: ctx.diag.ffmpeg?.source, version: ctx.diag.ffmpeg?.version, verdict: ctx.diag.verdict, limits: ctx.diag.limits } : null,
       notes: [

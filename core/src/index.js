@@ -14,7 +14,9 @@ import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { memoryCommand, memoryContext } from "./memory.js";
+import { listProjects, createProject, updateProject, listTasks, createTask, updateTask, managerContext } from "./manager.js";
 import { directFilm } from "./studio/director.js";
+import { createFilms } from "./studio/films.js";
 import { query as dbQuery, load as kvLoad, save as kvSave } from "./store.js";
 import { saveMedia as saveMediaForStudio, reserveDailyImage } from "./media.js";
 import { createLibrary } from "./studio/library.js";
@@ -126,6 +128,8 @@ const studioImages = createImageService({ provider: studioProviders.image.cloudf
 const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
 const studioUserImages = createUserImages({ db: studioDb, sharp });
 const studioCreator = createCreator({ db: studioDb, chat: chatWithHistory, images: studioImages });
+const studioFilms = createFilms({ db: studioDb, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer(),
+  narrate: (args, uid) => studioCreator.narrate(args, uid), audio: (id, uid) => studioCreator.audio(id, uid) });
 ensureFonts(); // captions use the bundled Inter font
 const studioProjects = createProjects({ narration: studioCreator.audio, userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
 const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
@@ -239,6 +243,25 @@ app.post("/api/animation/direct", aiLimit, route(async (req, res) => {
   res.json(await directFilm(prompt));
 }));
 
+// Prompt-directed animation films: save the validated editable film, then export it through FFmpeg.
+app.get("/api/animation/films", route(async (req, res) => res.json(await studioFilms.list(req.userId))));
+app.get("/api/animation/films/:id", route(async (req, res) => res.json({ film: await studioFilms.get(req.params.id, req.userId) })));
+app.post("/api/animation/films", route(async (req, res) => {
+  const saved = await studioFilms.save(req.body?.film, req.userId);
+  await logEvent("animation_film_saved", { filmId: saved.id });
+  res.status(201).json(saved);
+}));
+app.put("/api/animation/films/:id", route(async (req, res) => {
+  const saved = await studioFilms.update(req.params.id, req.body?.film, req.userId);
+  await logEvent("animation_film_updated", { filmId: saved.id });
+  res.json(saved);
+}));
+app.post("/api/animation/films/:id/render", aiLimit, route(async (req, res) => {
+  const job = await studioFilms.render(req.params.id, req.userId, { includeVoices: req.body?.includeVoices !== false });
+  await logEvent("animation_film_render_started", { filmId: req.params.id, videoId: job.id });
+  res.status(202).json(job);
+}));
+
 // Persistent NOVA conversations and imported external histories.
 app.get("/api/conversations", route(async (req, res) => res.json(await listConversations({ platform: req.query.platform, kind: req.query.kind, search: req.query.search, limit: req.query.limit }))));
 app.post("/api/conversations", route(async (req, res) => {
@@ -272,6 +295,14 @@ app.post("/api/conversations/import", aiLimit, route(async (req, res) => {
   }
   res.status(201).json(Array.isArray(req.body) ? { conversations: results, imported: results.reduce((sum, r) => sum + r.imported, 0) } : results[0]);
 }));
+// Personal-manager workspace: durable projects and tasks, scoped to the authenticated owner.
+app.get("/api/manager/projects", route(async (req, res) => res.json(await listProjects(req.userId))));
+app.post("/api/manager/projects", route(async (req, res) => res.status(201).json(await createProject(req.body || {}, req.userId))));
+app.patch("/api/manager/projects/:id", route(async (req, res) => res.json(await updateProject(req.params.id, req.body || {}, req.userId))));
+app.get("/api/manager/tasks", route(async (req, res) => res.json(await listTasks({ ownerId: req.userId, status: req.query.status, projectId: req.query.projectId, limit: req.query.limit }))));
+app.post("/api/manager/tasks", route(async (req, res) => res.status(201).json(await createTask(req.body || {}, req.userId))));
+app.patch("/api/manager/tasks/:id", route(async (req, res) => res.json(await updateTask(req.params.id, req.body || {}, req.userId))));
+
 app.get("/api/ai/providers", (req, res) => res.json({ active: process.env.AI_PROVIDER || "gemini", providers: providerStatus() }));
 app.post("/api/chat", aiLimit, route(async (req, res) => {
   const message = String(req.body.message || "").trim();
@@ -298,6 +329,31 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
   } else if (/^(show|list|what are) (my )?(platforms|connections|connected platforms)$/i.test(message)) {
     reply = Object.entries(platforms).map(([name, adapter]) => `${name}: ${adapter.enabled() ? "connected" : "unavailable"}`).join("\n");
   } else {
+    const showTasks = /^(show|list) (my )?tasks$/i.test(message);
+    const showProjects = /^(show|list) (my )?projects$/i.test(message);
+    const addTask = message.match(/^(?:add|create) task\s*:\s*(.+)$/i) || message.match(/^remind me to\s+(.+)$/i);
+    const addProject = message.match(/^(?:create|start) project\s*:\s*(.+)$/i);
+    const completeTask = message.match(/^(?:complete|finish|done) task #?(\d+)$/i);
+    const startTask = message.match(/^(?:start|begin) task #?(\d+)$/i);
+    if (showTasks) {
+      const rows = await listTasks({ ownerId: req.userId, limit: 50 });
+      reply = rows.length ? rows.map((t) => `Task #${t.id} [${t.status}, ${t.priority}]: ${t.title}${t.due_at ? ` — due ${new Date(t.due_at).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })}` : ""}`).join("\n") : "You have no tasks saved yet.";
+    } else if (showProjects) {
+      const rows = await listProjects(req.userId);
+      reply = rows.length ? rows.map((p) => `Project #${p.id} [${p.status}]: ${p.title} — ${p.open_tasks} open tasks`).join("\n") : "You have no projects saved yet.";
+    } else if (addTask) {
+      const task = await createTask({ title: addTask[1] }, req.userId);
+      reply = `Saved task #${task.id}: ${task.title}. This saves the task, but no phone notification is scheduled yet.`;
+    } else if (addProject) {
+      const project = await createProject({ title: addProject[1] }, req.userId);
+      reply = `Created project #${project.id}: ${project.title}.`;
+    } else if (completeTask) {
+      const task = await updateTask(completeTask[1], { status: "done" }, req.userId);
+      reply = `Marked task #${task.id} complete: ${task.title}.`;
+    } else if (startTask) {
+      const task = await updateTask(startTask[1], { status: "in_progress" }, req.userId);
+      reply = `Marked task #${task.id} in progress: ${task.title}.`;
+    } else {
     const createMatch = message.match(/^(?:please\s+)?(?:create|generate|prepare)\s+(?:a\s+)?(?:social\s+)?(?:post|content|idea)\s+(?:about|on|for)\s+(.+)$/i);
     if (createMatch) {
       const idea = await generateIdea(createMatch[1], await buildIdeaContext());
@@ -312,14 +368,15 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
       const imageRequired = targets.includes("instagram");
       reply = `I created “${item.title}” and added it to your queue. ${targets.length ? `Available platforms: ${targets.join(", ")}.` : "No social publishing platforms are connected yet."} ${autoApproved ? "It was auto-approved and scheduled where possible." : imageRequired ? "Instagram needs an image or video, so it is waiting for you to attach media and approve the post." : "It is waiting for your approval."}`;
     }
+    }
   }
   if (!reply) {
     const history = (await getMessages(conversation.id, 30)).filter((m) => ["user", "assistant"].includes(m.role)).map((m) => ({ role: m.role, content: m.content }));
     const state = await getState();
     const queueItems = await queue.all();
     const platformSummary = [...Object.entries(platforms).map(([name, adapter]) => `${name}:${adapter.enabled() ? "connected" : "unavailable"}`), `whatsapp-business:${whatsappEnabled() ? "connected" : "unavailable"}`].join(", ");
-    const contextualSystem = `You are NOVA, an AI assistant and communication manager. Be clear about what you can and cannot access. You may only claim to have performed an action when a connected tool confirms success. You cannot access private conversations in ChatGPT, Claude, Meta AI or social apps unless they are explicitly imported or connected through an authorized integration. Current NOVA state: publishing ${state.paused ? "PAUSED" : "ACTIVE"}; auto-approval ${state.autoApprove ? "ON" : "OFF"}; queue contains ${queueItems.length} items; platform availability: ${platformSummary}. You can execute these exact commands when the user asks: “pause publishing”, “resume publishing”, “show my queue”, “show my platforms”, or “create a post about [topic]”. For other write actions, explain that they are not yet available in chat.`;
-    reply = await chatWithHistory(history, { provider: req.body.provider, system: contextualSystem + await memoryContext() });
+    const contextualSystem = `You are NOVA, an AI assistant and communication manager. Be clear about what you can and cannot access. You may only claim to have performed an action when a connected tool confirms success. You cannot access private conversations in ChatGPT, Claude, Meta AI or social apps unless they are explicitly imported or connected through an authorized integration. Current NOVA state: publishing ${state.paused ? "PAUSED" : "ACTIVE"}; auto-approval ${state.autoApprove ? "ON" : "OFF"}; queue contains ${queueItems.length} items; platform availability: ${platformSummary}. You can execute these commands when asked: pause/resume publishing; show queue/platforms/tasks/projects; add task: [title]; remind me to [task]; create project: [title]; complete task #[id]; start task #[id]; create a post about [topic]. Never claim a task or project action succeeded unless the database operation completed.`;
+    reply = await chatWithHistory(history, { provider: req.body.provider, system: contextualSystem + await memoryContext() + await managerContext(req.userId) });
   }
   await addMessage(conversation.id, { role: "assistant", sender: "NOVA", content: reply });
   await logEvent("assistant_replied", { conversationId: conversation.id, provider: req.body.provider || process.env.AI_PROVIDER || "gemini" });

@@ -57,6 +57,23 @@ export default function App() {
   const [igThread, setIgThread] = useState(null);
   const [igReply, setIgReply] = useState("");
   const [igBusy, setIgBusy] = useState(false);
+  const [managerTasks, setManagerTasks] = useState([]);
+  const [managerProjects, setManagerProjects] = useState([]);
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [newTaskProject, setNewTaskProject] = useState("");
+  const [newTaskDue, setNewTaskDue] = useState("");
+  const [newTaskPriority, setNewTaskPriority] = useState("normal");
+  const [newProjectTitle, setNewProjectTitle] = useState("");
+  const [managerBusy, setManagerBusy] = useState(false);
+  const [voiceEnabled, setVoiceEnabled] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+
+  const loadManager = async () => {
+    try {
+      const [tasks, projects] = await Promise.all([call("/api/manager/tasks"), call("/api/manager/projects")]);
+      setManagerTasks(tasks); setManagerProjects(projects);
+    } catch (e) { setNotice(e.message); }
+  };
 
   const refresh = async () => {
     try {
@@ -74,6 +91,7 @@ export default function App() {
   };
 
   useEffect(() => { refresh(); const t = setInterval(refresh, 10000); return () => clearInterval(t); }, []);
+  useEffect(() => { if (tab === "tasks") loadManager(); }, [tab]);
   useEffect(() => {
     if (!selectedConversation) { setMessages([]); return; }
     const loadSelectedMessages = () => call(`/api/conversations/${selectedConversation}/messages`).then(setMessages).catch((e) => setNotice(e.message));
@@ -223,8 +241,61 @@ export default function App() {
       const r = await call("/api/chat", "POST", { message: mine, conversationId: chatConversationId || undefined, provider: chatProvider || undefined });
       setChatConversationId(r.conversationId);
       setChat((c) => [...c, { from: "nova", text: r.reply }]);
+      if (voiceEnabled && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(r.reply));
+      }
       refresh();
     } catch (e) { setNotice(e.message); }
+  };
+
+  const addManagerTask = async () => {
+    if (!newTaskTitle.trim()) return;
+    setManagerBusy(true);
+    try {
+      await call("/api/manager/tasks", "POST", { title: newTaskTitle.trim(), projectId: newTaskProject || null, priority: newTaskPriority, dueAt: newTaskDue ? `${newTaskDue}T23:59:00+03:00` : null });
+      setNewTaskTitle(""); setNewTaskDue(""); setNewTaskPriority("normal"); setNotice("Task saved."); await loadManager();
+    } catch (e) { setNotice(e.message); }
+    finally { setManagerBusy(false); }
+  };
+
+  const addManagerProject = async () => {
+    if (!newProjectTitle.trim()) return;
+    setManagerBusy(true);
+    try {
+      await call("/api/manager/projects", "POST", { title: newProjectTitle.trim() });
+      setNewProjectTitle(""); setNotice("Project created."); await loadManager();
+    } catch (e) { setNotice(e.message); }
+    finally { setManagerBusy(false); }
+  };
+
+  const updateManagerTask = async (task, status) => {
+    setManagerBusy(true);
+    try { await call(`/api/manager/tasks/${task.id}`, "PATCH", { status }); await loadManager(); }
+    catch (e) { setNotice(e.message); }
+    finally { setManagerBusy(false); }
+  };
+
+  const updateManagerProject = async (project, status) => {
+    setManagerBusy(true);
+    try { await call(`/api/manager/projects/${project.id}`, "PATCH", { status }); await loadManager(); }
+    catch (e) { setNotice(e.message); }
+    finally { setManagerBusy(false); }
+  };
+
+  const startVoiceInput = () => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Recognition) { setNotice("Voice input is not supported in this browser. Try Chrome on Android."); return; }
+    const recognition = new Recognition();
+    recognition.lang = "en-KE"; recognition.interimResults = false; recognition.maxAlternatives = 1;
+    recognition.onstart = () => setVoiceListening(true);
+    recognition.onend = () => setVoiceListening(false);
+    recognition.onerror = (event) => { setVoiceListening(false); setNotice(`Microphone: ${event.error}`); };
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || "";
+      if (transcript) { setMsg(transcript); setNotice("Voice captured. Review the words, then tap Send."); }
+    };
+    recognition.start();
   };
 
   const attachImage = async (item, file) => {
@@ -332,7 +403,7 @@ export default function App() {
       </label>
 
       <nav>
-        {["queue", "compose", "studio", "schedule", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+        {["queue", "compose", "studio", "schedule", "tasks", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
       {tab === "studio" && <section><Studio call={call} setNotice={setNotice} /></section>}
@@ -371,6 +442,28 @@ export default function App() {
         <h3>Publishing jobs</h3>{jobs.map((j) => <div className="card" key={j.id}><b>{j.platform}</b> · {j.status}<small className="line">{new Date(j.scheduled_at).toLocaleString()} · Item {j.item_id} · Attempts {j.attempts}</small>{["failed", "needs_review"].includes(j.status) && <button onClick={async () => { if (!window.confirm("Check the platform first. Confirm this post was NOT published, then retry?")) return; try { await call(`/api/schedule/jobs/${j.id}/retry`, "POST", { verifiedNotPublished: true }); setNotice("Job queued for retry."); refresh(); } catch (e) { setNotice(e.message); } }}>Retry after checking platform</button>}</div>)}{!jobs.length && <p>No publishing jobs scheduled.</p>}
       </section>}
 
+      {tab === "tasks" && <section>
+        <div className="row spread"><div><h2>Projects & tasks</h2><p>NOVA's persistent work memory. Tasks and projects are saved in the database.</p></div><button onClick={loadManager}>Refresh</button></div>
+        <div className="card">
+          <h3>New project</h3>
+          <div className="row"><input value={newProjectTitle} onChange={(e) => setNewProjectTitle(e.target.value)} placeholder="Project name…" /><button className="go" disabled={managerBusy || !newProjectTitle.trim()} onClick={addManagerProject}>Create project</button></div>
+        </div>
+        <div className="card">
+          <h3>New task</h3>
+          <div className="row"><input value={newTaskTitle} onChange={(e) => setNewTaskTitle(e.target.value)} placeholder="What needs doing?" /><select value={newTaskProject} onChange={(e) => setNewTaskProject(e.target.value)}><option value="">No project</option>{managerProjects.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select><input type="date" value={newTaskDue} onChange={(e) => setNewTaskDue(e.target.value)} aria-label="Task due date" /><select value={newTaskPriority} onChange={(e) => setNewTaskPriority(e.target.value)}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option></select><button className="go" disabled={managerBusy || !newTaskTitle.trim()} onClick={addManagerTask}>Add task</button></div>
+        </div>
+        <h3>Active projects</h3>
+        {managerProjects.map((project) => <div className="card" key={project.id}><b>{project.title}</b> · {project.status}<small className="line">Project #{project.id} · {project.open_tasks} open tasks</small><div className="row">{project.status !== "paused" && project.status !== "completed" && <button disabled={managerBusy} onClick={() => updateManagerProject(project, "paused")}>Pause</button>}{project.status === "paused" && <button disabled={managerBusy} onClick={() => updateManagerProject(project, "active")}>Resume</button>}{project.status !== "completed" && <button className="go" disabled={managerBusy} onClick={() => updateManagerProject(project, "completed")}>Complete project</button>}</div></div>)}
+        {!managerProjects.length && <p>No projects yet.</p>}
+        <h3>Tasks</h3>
+        {managerTasks.map((task) => <div className="card" key={task.id}>
+          <div className="row spread"><b>{task.title}</b><small>#{task.id} · {task.priority}</small></div>
+          <small className="line">{task.project_title || "No project"} · {task.status}{task.due_at ? ` · Due ${new Date(task.due_at).toLocaleString()}` : ""}</small>
+          {task.status !== "done" && task.status !== "cancelled" && <div className="row"><button disabled={managerBusy} onClick={() => updateManagerTask(task, "in_progress")}>Start</button><button className="go" disabled={managerBusy} onClick={() => updateManagerTask(task, "done")}>Complete</button></div>}
+        </div>)}
+        {!managerTasks.length && <p>No tasks yet. Add one above or tell NOVA in chat: “remind me to …”.</p>}
+      </section>}
+
       {tab === "chat" && <section>
         <div className="row spread"><div><h2>Talk to NOVA</h2><p>Chats are saved in NOVA's conversation history.</p></div><button onClick={async () => { try { const c = await call("/api/conversations", "POST", { kind: "assistant", platform: "nova", title: "New NOVA chat" }); setChatConversationId(c.id); setChat([]); } catch (e) { setNotice(e.message); } }}>New chat</button></div>
         <label className="provider-select">AI model
@@ -380,7 +473,8 @@ export default function App() {
           </select>
         </label>
         {chat.map((c, i) => <div key={i} className={`bubble ${c.from}`}>{c.text}</div>)}
-        <div className="row"><input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message NOVA…" /><button onClick={send}>Send</button></div>
+        <div className="row"><input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message NOVA…" /><button onClick={startVoiceInput} title="Tap to speak">{voiceListening ? "Listening…" : "🎙️"}</button><button onClick={send}>Send</button></div>
+        <label className="row"><input type="checkbox" checked={voiceEnabled} onChange={(e) => setVoiceEnabled(e.target.checked)} /> Speak NOVA's replies aloud</label>
       </section>}
 
       {tab === "inbox" && <section className="two-col">
