@@ -13,6 +13,7 @@ import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/w
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
+import { parseReminder } from "./reminders.js";
 import { memoryCommand, memoryContext } from "./memory.js";
 import { listProjects, createProject, updateProject, listTasks, createTask, updateTask, managerContext } from "./manager.js";
 import { directFilm } from "./studio/director.js";
@@ -304,6 +305,12 @@ app.post("/api/manager/tasks", route(async (req, res) => res.status(201).json(aw
 app.patch("/api/manager/tasks/:id", route(async (req, res) => res.json(await updateTask(req.params.id, req.body || {}, req.userId))));
 
 app.get("/api/ai/providers", (req, res) => res.json({ active: process.env.AI_PROVIDER || "gemini", providers: providerStatus() }));
+app.get("/api/reminders/due", route(async (req, res) => {
+  const now = Date.now();
+  const rows = await listTasks({ ownerId: req.userId, limit: 100 });
+  res.json(rows.filter((t) => t.due_at && !["done", "cancelled"].includes(t.status) && +new Date(t.due_at) <= now && now - new Date(t.due_at) < 864e5)
+    .map((t) => ({ id: String(t.id), title: t.title, dueAt: t.due_at })));
+}));
 app.post("/api/chat", aiLimit, route(async (req, res) => {
   const message = String(req.body.message || "").trim();
   if (!message || message.length > 10000) return res.status(400).json({ error: "Message must be 1–10000 characters" });
@@ -314,6 +321,11 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
   await addMessage(conversation.id, { role: "user", sender: "you", content: message });
   let reply = await memoryCommand(message);
   // Small, explicit tool layer: these commands execute NOVA's own reversible controls or read-only queries.
+  const reminder = reply ? null : parseReminder(message);
+  if (reminder) {
+    await createTask(reminder, req.userId);
+    reply = `Reminder saved: “${reminder.title}” on ${new Date(reminder.dueAt).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })} (Nairobi time).`;
+  }
   if (reply) {} else if (/^(pause|stop) (all )?(publishing|posting)$/i.test(message)) {
     await setState({ paused: true });
     await logEvent("chat_tool_pause_publishing", { conversationId: conversation.id });
@@ -331,7 +343,7 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
   } else {
     const showTasks = /^(show|list) (my )?tasks$/i.test(message);
     const showProjects = /^(show|list) (my )?projects$/i.test(message);
-    const todayPlan = /^(what should i work on today|what's on my plate today|show my plan for today|plan my day)$/i.test(message);
+    const todayPlan = /^(what should i work on today|what's on my plate today|show my plan for today|plan my day|daily briefing|brief me)$/i.test(message);
     const animateMatch = message.match(/^(?:please\s+)?(?:create|make|plan)(?: me)? (?:an? )?(?:animation|animated video|video) (?:about|on|for)\s+(.+)$/i);
     const addTask = message.match(/^(?:add|create|make)(?: a)? task\s*:\s*(.+)$/i)
       || message.match(/^(?:add|create|make)(?: a)? task\s+(?:called|named)\s+(.+)$/i)
@@ -351,7 +363,7 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
       const dueToday = rows.filter((t) => t.due_at && new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t.due_at)) === today);
       const active = rows.filter((t) => t.status === "in_progress");
-      const selected = [...new Map([...dueToday, ...active, ...rows.filter((t) => t.priority === "high")].map((t) => [String(t.id), t])).values()].slice(0, 12);
+      const selected = [...new Map([...rows.filter((t) => t.due_at && new Date(t.due_at) < new Date() && !["done", "cancelled"].includes(t.status)), ...dueToday, ...active, ...rows.filter((t) => t.priority === "high")].map((t) => [String(t.id), t])).values()].slice(0, 12);
       reply = selected.length ? `Here is your plan for today (Nairobi time):\n${selected.map((t, i) => `${i + 1}. [${t.status}, ${t.priority}] ${t.title}${t.due_at ? ` — due ${new Date(t.due_at).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })}` : ""}`).join("\n")}\n\nI used your saved tasks; choose what matters most if priorities have changed.` : "Your task list is clear for today. Add anything you want me to track, or tell me which project you're working on.";
     } else if (showTasks) {
       const rows = await listTasks({ ownerId: req.userId, limit: 50 });

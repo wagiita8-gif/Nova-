@@ -93,8 +93,44 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
             else startForeground(NOTIFICATION_ID, notification)
             acquireWakeLock()
             listen()
+            handler.post(reminderPoll)
         }
         return START_NOT_STICKY
+    }
+
+    private val reminderPoll = object : Runnable {
+        override fun run() {
+            if (!active) return
+            Thread { checkReminders() }.start()
+            handler.postDelayed(this, 60_000L)
+        }
+    }
+
+    // Shows each due reminder once. Runs only while the voice session is on.
+    private fun checkReminders() {
+        var connection: HttpURLConnection? = null
+        try {
+            val base = prefs.getString("api_base", "https://nova-atgo.onrender.com")!!.trimEnd('/')
+            val token = decryptSecret(prefs.getString("api_secret", null) ?: return)
+            connection = (URL("$base/api/reminders/due").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000; readTimeout = 30000
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+            if (connection.responseCode != 200) return
+            val due = org.json.JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel("nova_reminders", "NOVA reminders", NotificationManager.IMPORTANCE_HIGH))
+            for (i in 0 until due.length()) {
+                val item = due.getJSONObject(i)
+                val key = "reminded_" + item.getString("id") + "_" + item.getString("dueAt")
+                if (prefs.getBoolean(key, false)) continue
+                val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, "nova_reminders") else Notification.Builder(this)
+                manager.notify(key.hashCode(), builder.setSmallIcon(android.R.drawable.ic_popup_reminder)
+                    .setContentTitle("NOVA reminder").setContentText(item.getString("title")).setAutoCancel(true).build())
+                prefs.edit().putBoolean(key, true).apply()
+            }
+        } catch (_: Exception) { // retried on the next poll
+        } finally { connection?.disconnect() }
     }
 
     private fun containsWakePhrase(text: String): Boolean {
