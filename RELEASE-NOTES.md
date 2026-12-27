@@ -1,3 +1,14 @@
+# NOVA v0.7.6 — Android foreground wake-phrase assistant
+
+- Replaced the foreground-only Activity microphone loop with a dedicated Android microphone foreground service.
+- The user starts the service from the visible app; an ongoing notification shows microphone-session status and provides a Stop action.
+- Added wake-phrase detection for “Hey NOVA”, “Okay NOVA”, “OK NOVA”, and “NOVA” using the device's configured Android SpeechRecognizer provider. The next utterance is sent to the authenticated NOVA `/api/chat`; Android TextToSpeech speaks the reply, then wake-phrase listening resumes.
+- Added microphone foreground-service permissions/type and a bounded partial wake lock for screen-off operation. The service is no longer stopped merely because the Activity pauses or is destroyed.
+- “Stop listening” / “stop NOVA” and the notification Stop action terminate the session.
+- Android Companion version 0.4.0. Backend/database schema and environment variables are unchanged.
+- Important: this is not an offline DSP hotword engine or system-level always-on assistant. Phrase detection uses the configured speech-recognition service and may require network/data; the user must explicitly start the microphone service while the app is visible. OEM battery policies and Android speech-provider behavior require physical-device validation.
+- Android APK compilation and device testing remain outstanding because no Android SDK/Gradle toolchain is available in this environment.
+
 # NOVA v0.7.5 — Voice Assistant foundation
 
 - Android Companion now supports a hands-free, turn-based voice session while the app remains visibly open in the foreground.

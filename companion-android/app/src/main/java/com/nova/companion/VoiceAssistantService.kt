@@ -1,0 +1,232 @@
+package com.nova.companion
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.util.Locale
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/** User-started foreground microphone session. Wake phrase detection is provided by
+ * Android's configured speech-recognition service; it is not an offline hotword engine. */
+class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
+    private val handler = Handler(Looper.getMainLooper())
+    private var recognizer: SpeechRecognizer? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var active = false
+    private var busy = false
+    private var awaitingCommand = false
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val prefs by lazy { getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE) }
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        tts = TextToSpeech(this, this)
+        if (SpeechRecognizer.isRecognitionAvailable(this)) {
+            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
+                sr.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) { updateNotification(if (awaitingCommand) "NOVA is listening for your request" else "Say Hey NOVA to speak") }
+                    override fun onBeginningOfSpeech() { }
+                    override fun onRmsChanged(rmsdB: Float) { }
+                    override fun onBufferReceived(buffer: ByteArray?) { }
+                    override fun onEndOfSpeech() { }
+                    override fun onError(error: Int) { if (active && !busy) handler.postDelayed({ listen() }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 900L else 500L) }
+                    override fun onResults(results: Bundle?) {
+                        if (!active || busy) return
+                        val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                        if (words.isBlank()) { listen(); return }
+                        if (words.equals("stop listening", true) || words.equals("stop NOVA", true) || words.equals("goodbye NOVA", true)) {
+                            stopSelf(); return
+                        }
+                        if (!awaitingCommand) {
+                            if (containsWakePhrase(words)) {
+                                awaitingCommand = true
+                                updateNotification("NOVA activated · listening for your request")
+                                handler.postDelayed({ listen() }, 250)
+                            } else listen()
+                            return
+                        }
+                        awaitingCommand = false
+                        busy = true
+                        updateNotification("NOVA is thinking…")
+                        Thread { sendToNova(words) }.start()
+                    }
+                    override fun onPartialResults(partialResults: Bundle?) { }
+                    override fun onEvent(eventType: Int, params: Bundle?) { }
+                })
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (prefs.getString("api_secret", null).isNullOrBlank()) { stopSelf(); return START_NOT_STICKY }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { stopSelf(); return START_NOT_STICKY }
+        if (!active) {
+            active = true
+            val notification = buildNotification("Starting NOVA voice assistant…")
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            else startForeground(NOTIFICATION_ID, notification)
+            acquireWakeLock()
+            listen()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun containsWakePhrase(text: String): Boolean {
+        val normalized = text.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
+        return normalized.contains("hey nova") || normalized == "nova" || normalized.startsWith("okay nova") || normalized.startsWith("ok nova")
+    }
+
+    private fun listen() {
+        if (!active || busy) return
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-KE")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-KE")
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            recognizer?.startListening(intent)
+        } catch (_: Exception) { handler.postDelayed({ listen() }, 1000) }
+    }
+
+    private fun sendToNova(message: String) {
+        var connection: HttpURLConnection? = null
+        try {
+            val base = prefs.getString("api_base", "https://nova-atgo.onrender.com")!!.trimEnd('/')
+            val token = decryptSecret(prefs.getString("api_secret", null) ?: error("No API key saved"))
+            connection = (URL("$base/api/chat").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; connectTimeout = 20000; readTimeout = 60000; doOutput = true
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+            val payload = JSONObject().put("message", message)
+            prefs.getString("conversation_id", null)?.let { payload.put("conversationId", it) }
+            connection.outputStream.use { it.write(payload.toString().toByteArray(StandardCharsets.UTF_8)) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream.bufferedReader().use { it.readText() }
+            if (code !in 200..299) throw IllegalStateException(JSONObject(body).optString("error", "NOVA request failed ($code)"))
+            val json = JSONObject(body)
+            val reply = json.optString("reply", "I couldn't form a reply.")
+            json.optString("conversationId").takeIf { it.isNotBlank() }?.let { prefs.edit().putString("conversation_id", it).apply() }
+            handler.post {
+                updateNotification("NOVA is replying…")
+                if (ttsReady && tts != null) tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_REPLY)
+                else finishTurn()
+            }
+        } catch (e: Exception) {
+            handler.post { updateNotification("NOVA connection error · say Hey NOVA to retry"); finishTurn() }
+        } finally { connection?.disconnect() }
+    }
+
+    private fun finishTurn() {
+        busy = false
+        awaitingCommand = false
+        if (active) handler.postDelayed({ listen() }, 650)
+    }
+
+    override fun onInit(status: Int) {
+        ttsReady = status == TextToSpeech.SUCCESS
+        if (ttsReady) {
+            tts?.language = Locale.getDefault()
+            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) { }
+                override fun onDone(utteranceId: String?) { if (utteranceId == UTTERANCE_REPLY) handler.post { finishTurn() } }
+                @Deprecated("Deprecated by Android")
+                override fun onError(utteranceId: String?) { if (utteranceId == UTTERANCE_REPLY) handler.post { finishTurn() } }
+            })
+        }
+    }
+
+    private fun decryptSecret(value: String): String {
+        val all = Base64.decode(value, Base64.NO_WRAP)
+        require(all.size > 12) { "Saved key is invalid" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, all.copyOfRange(0, 12)))
+        return String(cipher.doFinal(all.copyOfRange(12, all.size)), StandardCharsets.UTF_8)
+    }
+
+    private fun secretKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        return store.getKey("nova_companion_api_key", null) as SecretKey
+    }
+
+    private fun acquireWakeLock() {
+        try {
+            wakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NOVA:VoiceAssistant").apply { setReferenceCounted(false); acquire(4 * 60 * 60 * 1000L) }
+        } catch (_: Exception) { }
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(CHANNEL_ID, "NOVA voice assistant", NotificationManager.IMPORTANCE_LOW).apply { description = "Visible status while NOVA's microphone session is active" }
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(message: String): Notification {
+        val stopIntent = PendingIntent.getService(this, 11, Intent(this, VoiceAssistantService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val openIntent = PendingIntent.getActivity(this, 12, Intent(this, MainActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
+        return builder
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("NOVA Voice Assistant")
+            .setContentText(message)
+            .setContentIntent(openIntent)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause, "Stop", stopIntent).build())
+            .build()
+    }
+
+    private fun updateNotification(message: String) {
+        if (active) (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification(message))
+    }
+
+    override fun onDestroy() {
+        active = false
+        handler.removeCallbacksAndMessages(null)
+        try { recognizer?.cancel(); recognizer?.destroy() } catch (_: Exception) { }
+        recognizer = null
+        tts?.stop(); tts?.shutdown(); tts = null
+        try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Exception) { }
+        wakeLock = null
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(NOTIFICATION_ID)
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_STOP = "com.nova.companion.STOP_VOICE_ASSISTANT"
+        private const val CHANNEL_ID = "nova_voice_assistant"
+        private const val NOTIFICATION_ID = 7405
+        private const val UTTERANCE_REPLY = "nova-service-reply"
+    }
+}

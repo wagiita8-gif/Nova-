@@ -1,6 +1,6 @@
-# NOVA — v0.7.5 development build
+# NOVA — v0.7.6 development build
 
-Latest update: Android Companion adds hands-free, turn-based voice conversation while the app is visibly open. It is not an always-listening wake-word assistant; see `companion-android/README.md` for exact limits and setup. Character-specific Gemini voices and audio-driven animation lip movement are also included; see `RELEASE-NOTES.md`.
+Latest update: Android Companion adds a user-started microphone foreground service with speech-provider wake-phrase detection (“Hey NOVA”), spoken replies, and a persistent Stop notification. This is not an offline always-on hotword engine; see `companion-android/README.md` for exact limits and setup. Character-specific Gemini voices and audio-driven animation lip movement are also included; see `RELEASE-NOTES.md`.
 
 # NOVA — local development build
 
@@ -40,7 +40,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Meta AI is import-only here. There is no general public API for reading a user's private Meta AI app history.
 - External AI conversation histories can be imported through the JSON import endpoint. It accepts NOVA's generic message format, ChatGPT export conversation objects with a `mapping`, and message arrays such as `chat_messages` where available. Import is a snapshot, not live synchronization.
 - The chat tool layer supports explicit commands for publishing, projects and tasks. It is not yet a general autonomous agent with unrestricted natural-language tool calling, automatic memory extraction, proactive planning or push reminders.
-- Android wake-word listening, floating overlay, accessibility interaction, screen understanding, contact sync and system-level device automation are not implemented. The companion's microphone activates only after a visible tap.
+- Android offline wake-word detection, automatic startup after reboot, floating overlay, accessibility interaction, screen understanding, contact sync and system-level device automation are not implemented. The voice foreground service starts only after a visible user tap; wake-phrase detection relies on the configured Android speech-recognition provider, which may need network access. Background/lock-screen behavior depends on Android and device-manufacturer policies and must be tested on the target phone.
 - Authentication is a single-owner API-key gate, not a multi-user login/account system. Do not expose the backend publicly without a strong secret and HTTPS.
 - Conversation data is stored in PostgreSQL. At-rest encryption, per-contact consent workflows, configurable retention policies and multi-user isolation still need further work.
 

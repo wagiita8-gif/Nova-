@@ -56,7 +56,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val heading = TextView(this).apply { text = "NOVA Companion"; textSize = 26f }
         val intro = TextView(this).apply {
-            text = "Hands-free conversation while this screen is open. NOVA listens after you start a session; the microphone is not always on."
+            text = "Start NOVA while this screen is open, then say ‘Hey NOVA’. A persistent notification shows when the microphone session is active."
             textSize = 15f
             setPadding(0, 12, 0, 18)
         }
@@ -76,7 +76,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setOnClickListener { saveConnection() }
         }
         val talk = Button(this).apply {
-            text = "🎙  Start hands-free conversation"
+            text = "🎙  Start NOVA voice assistant"
             textSize = 18f
             setOnClickListener { startVoice() }
         }
@@ -130,103 +130,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQUEST_AUDIO)
             return
         }
-        handsFree = true
-        requestInFlight = false
-        if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this).also { sr ->
-                sr.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening… speak naturally. Say ‘stop listening’ to end." }
-                    override fun onBeginningOfSpeech() { status.text = "Hearing you…" }
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { status.text = "Processing what you said…" }
-                    override fun onError(error: Int) {
-                        if (!handsFree || requestInFlight) return
-                        val delay = if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 450L else 1200L
-                        mainHandler.postDelayed({ if (handsFree && !requestInFlight) listenAgain() }, delay)
-                    }
-                    override fun onResults(results: Bundle?) {
-                        if (!handsFree) return
-                        val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty().trim()
-                        if (words.isBlank()) { listenAgain(); return }
-                        if (words.equals("stop listening", true) || words.equals("stop NOVA", true)) {
-                            stopHandsFree("Voice session stopped by voice command.")
-                            return
-                        }
-                        transcript.text = "You: $words"
-                        requestInFlight = true
-                        status.text = "NOVA is thinking…"
-                        Thread { sendToNova(words) }.start()
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {}
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-            }
-        }
-        listenAgain()
-    }
-
-    private fun listenAgain() {
-        if (!handsFree || requestInFlight) return
         try {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-KE")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-KE")
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
-            recognizer?.startListening(intent)
-        } catch (_: Exception) {
-            status.text = "Couldn't start listening. Tap Start hands-free conversation to retry."
-            handsFree = false
+            val service = Intent(this, VoiceAssistantService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service) else startService(service)
+            status.text = "NOVA is active. Say ‘Hey NOVA’ to speak. Use the notification's Stop action to end the session."
+        } catch (e: Exception) {
+            status.text = "Could not start voice assistant: ${e.message}"
         }
     }
 
     private fun stopHandsFree(message: String) {
-        handsFree = false
-        requestInFlight = false
-        mainHandler.removeCallbacksAndMessages(null)
-        try { recognizer?.cancel() } catch (_: Exception) {}
+        stopService(Intent(this, VoiceAssistantService::class.java))
         status.text = message
-    }
-
-    private fun sendToNova(message: String) {
-        var connection: HttpURLConnection? = null
-        try {
-            val base = prefs.getString("api_base", "https://nova-atgo.onrender.com")!!.trimEnd('/')
-            val token = decryptSecret(prefs.getString("api_secret", null) ?: error("No API key saved"))
-            connection = (URL("$base/api/chat").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 20000
-                readTimeout = 60000
-                doOutput = true
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-            val payload = JSONObject().put("message", message)
-            prefs.getString("conversation_id", null)?.let { payload.put("conversationId", it) }
-            connection.outputStream.use { it.write(payload.toString().toByteArray(StandardCharsets.UTF_8)) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream.bufferedReader().use { it.readText() }
-            if (code !in 200..299) throw IllegalStateException(JSONObject(response).optString("error", "NOVA request failed ($code)"))
-            val json = JSONObject(response)
-            val reply = json.optString("reply", "NOVA returned an empty response.")
-            json.optString("conversationId").takeIf { it.isNotBlank() }?.let { prefs.edit().putString("conversation_id", it).apply() }
-            runOnUiThread {
-                transcript.text = "You: $message\n\nNOVA: $reply"
-                status.text = if (handsFree) "NOVA replied · preparing to listen again…" else "Connected."
-                if (ttsReady) {
-                    tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "nova-reply")
-                } else {
-                    requestInFlight = false
-                    if (handsFree) mainHandler.postDelayed({ listenAgain() }, 350)
-                }
-            }
-        } catch (e: Exception) {
-            runOnUiThread { status.text = "Voice chat failed: ${e.message}"; requestInFlight = false; if (handsFree) mainHandler.postDelayed({ listenAgain() }, 900) }
-        } finally { connection?.disconnect() }
     }
 
     private fun encryptSecret(value: String): String {
@@ -282,13 +197,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onPause() {
-        // Keep microphone use explicit and visible: voice sessions stop when the app leaves the foreground.
-        stopHandsFree("Voice session paused because NOVA left the foreground.")
+        // The user-started foreground service owns the visible microphone session.
         super.onPause()
     }
 
     override fun onDestroy() {
-        stopHandsFree("Voice session closed.")
+        // A started foreground service must outlive this Activity.
         recognizer?.destroy()
         recognizer = null
         tts?.stop()

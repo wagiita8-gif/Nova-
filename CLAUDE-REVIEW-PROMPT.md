@@ -1,4 +1,4 @@
-# Independent NOVA review — v0.7.5 Voice Assistant + character voices build
+# Independent NOVA review — v0.7.6 foreground wake-phrase assistant + character voices build
 
 You are the independent second reviewer. Review this ZIP as source code, not as a marketing brief. Do not assume a feature works because a button or endpoint exists.
 
