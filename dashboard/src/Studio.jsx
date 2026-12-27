@@ -168,7 +168,7 @@ export function ScriptView({ script, flags }) {
     </div>
   );
 }
-export function SeriesView({ bible, art = {}, busy, onSuggest, onPropose, onScript, onSaveArt, suggestions, onAddSuggestion, scripts = {} }) {
+export function SeriesView({ bible, art = {}, busy, onSuggest, onPropose, onScript, onBuildVideo, onSaveArt, suggestions, onAddSuggestion, scripts = {} }) {
   const nameOf = (id) => bible.characters.find((c) => c.id === id)?.name || "?";
   return (
     <div>
@@ -188,12 +188,13 @@ export function SeriesView({ bible, art = {}, busy, onSuggest, onPropose, onScri
       {bible.episodes.map((e) => <div className="card" key={e.id}><b>#{e.number} {e.title}</b> <Badge>{e.status}</Badge><small className="line">{e.logline}</small>
         {e.outline?.beats?.map((b, i) => <small className="line" key={i}>{i + 1}. {b.summary}</small>)}
         <button disabled={busy} onClick={() => onScript(e)}>{e.script ? "Redraft script" : "Draft script (AI)"}</button>
+        {e.script && <button className="go" disabled={busy} onClick={() => onBuildVideo(e)}>Build editable video project</button>}
         <ScriptView script={scripts[e.id]?.script || e.script} flags={scripts[e.id]?.flags || e.flags} /></div>)}
       {bible.events.length > 0 && <div><h3>Story so far</h3>{bible.events.slice(0, 8).map((ev) => <small className="line" key={ev.id}>{ev.text}</small>)}</div>}
     </div>
   );
 }
-function Series({ call, setNotice }) {
+function Series({ call, setNotice, onOpenScenes }) {
   const [list, setList] = useState([]);
   const [templates, setTemplates] = useState([]);
   const [bible, setBible] = useState(null);
@@ -216,6 +217,7 @@ function Series({ call, setNotice }) {
       onAddSuggestion={(s) => act(async () => { await call(`/api/studio/series/${bible.series.id}/characters`, "POST", s); setSuggestions((x) => x.filter((y) => y.name !== s.name)); await open(bible.series.id); }, `${s.name} joined the cast.`)}
       onPropose={() => act(async () => { await call(`/api/studio/series/${bible.series.id}/episodes/propose`, "POST", {}); await open(bible.series.id); }, "Episode outline saved.")}
       onScript={(e) => act(async () => { const r = await call(`/api/studio/episodes/${e.id}/script`, "POST", {}); setScripts((x) => ({ ...x, [e.id]: r })); await open(bible.series.id); }, "Script drafted.")}
+      onBuildVideo={(e) => act(async () => { const r = await call(`/api/studio/episodes/${e.id}/project`, "POST", {}); setNotice(r.note); onOpenScenes(); }, "Editable video project created.")}
       onSaveArt={(c, sheet) => act(() => call(`/api/studio/characters/${c.id}/art`, "POST", { sheet }), "Saved to the library as a draft.")} /></div>;
   return (
     <div>
@@ -244,7 +246,7 @@ export function Studio({ call, setNotice }) {
       {part === "scenes" && <Projects call={call} setNotice={setNotice} />}
       {part === "animation" && <Animation />}
       {part === "videos" && <Videos call={call} setNotice={setNotice} />}
-      {part === "series" && <Series call={call} setNotice={setNotice} />}
+      {part === "series" && <Series call={call} setNotice={setNotice} onOpenScenes={() => setPart("scenes")} />}
     </div>
   );
 }

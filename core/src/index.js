@@ -24,6 +24,7 @@ import { registerStudioRoutes } from "./studio/routes.js";
 import sharp from "sharp";
 import { createVideos } from "./studio/video.js";
 import { createProjects } from "./studio/scene.js";
+import { buildEpisodeProject } from "./studio/story-project.js";
 import { createCreator, registerCreatorRoutes } from "./studio/creator.js";
 import { ensureFonts } from "./studio/graphics.js";
 import { createUserImages } from "./studio/user-images.js";
@@ -123,6 +124,14 @@ app.post("/api/auth/invite", route(async (req, res) => res.json(accounts.invite(
 app.get("/api/studio/my-images", route(async (req, res) => res.json(await studioUserImages.list(req.userId))));
 app.post("/api/studio/my-images", syncLimit, route(async (req, res) => res.status(201).json(await studioUserImages.upload(req.body || {}, req.userId))));
 app.delete("/api/studio/my-images/:id", route(async (req, res) => res.json(await studioUserImages.remove(req.params.id, req.userId))));
+app.post("/api/studio/episodes/:id/project", route(async (req, res) => {
+  const episode = await studioStory.getEpisode(req.params.id);
+  if (!episode) throw Object.assign(new Error("Episode not found"), { statusCode: 404 });
+  const bible = await studioStory.storyBible(episode.seriesId);
+  const draft = buildEpisodeProject({ series: bible.series, episode, characters: bible.characters });
+  const project = await studioProjects.save(draft, req.userId);
+  res.status(201).json({ project, note: "Editable scene project created. Generate visuals and narration in Scenes, review it, then render the MP4." });
+}));
 app.get("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.list(req.userId))));
 app.post("/api/studio/projects", route(async (req, res) => res.json(await studioProjects.save(req.body || {}, req.userId))));
 app.post("/api/studio/projects/preview", route(async (req, res) => res.json(await studioProjects.preview(req.body || {}, req.userId))));
