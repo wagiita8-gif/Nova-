@@ -63,3 +63,8 @@ See `README.md` for unsupported and credential-gated features. This is a consoli
 - Added Instagram comments to the Comments tab and Instagram conversations/replies to the unified Inbox.
 - Requires `META_APP_SECRET` and `META_WEBHOOK_VERIFY_TOKEN` for live webhook intake, Meta webhook subscriptions (`comments`, `messages`), and Meta-approved permissions/access.
 - Not included: Instagram Reels, Stories, carousels, or automatic DM/comment replies.
+
+## Working build follow-up — 2026-12-27
+- Added manager data-layer injection and focused owner-isolation/validation tests.
+- Rejected invalid task status and project ID filters explicitly.
+- Focused validation: 40 tests passed; JS syntax and dashboard JSX parse passed. Full suite and Android build remain unverified because required packages/toolchain were unavailable in the build environment.

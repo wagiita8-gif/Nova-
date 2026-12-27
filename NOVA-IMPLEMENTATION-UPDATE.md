@@ -43,3 +43,10 @@ This update connects existing code paths and adds the first persistent manager a
 - A full `npm test` run could not complete because dependencies were not installed in this environment (`express` missing in the route-test file); `npm install` timed out. This is an environment limitation, not a passing full-suite result.
 - A local FFmpeg mux test produced an MP4 with H.264 video and AAC voice audio from test PCM.
 - Live Gemini TTS, Neon/Render deployment behavior and the Android APK build have not been end-to-end tested here.
+
+## Follow-up engineering pass (2026-12-27)
+- Refactored the manager data layer behind an injectable query adapter so its owner-scoping and validation can be tested without a live Neon database.
+- Tightened task filtering: unsupported statuses and malformed project IDs are rejected instead of silently ignored or passed into SQL.
+- Added focused manager tests for project/task persistence, owner isolation, invalid input, status updates, due-date clearing and chat context.
+- Validation in this working environment: all core JavaScript syntax checks passed; dashboard JSX parsing passed; 40 focused tests passed (manager, animation film engine/export handoff, director, guardrails and video renderer).
+- Full test suite remains blocked by unavailable dependencies in this environment (`express` and `sharp` could not be installed before the install timeout). The Android companion has not been compiled here, and live Neon/Render/Gemini calls have not been tested.
