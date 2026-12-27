@@ -16,6 +16,7 @@ import { createComposer } from "./composer.js";
 import { parseReminder } from "./reminders.js";
 import { memoryCommand, memoryContext } from "./memory.js";
 import { listProjects, createProject, updateProject, listTasks, createTask, updateTask, managerContext } from "./manager.js";
+import { createAssistant, stripWake } from "./assistant.js";
 import { directFilm } from "./studio/director.js";
 import { createFilms } from "./studio/films.js";
 import { query as dbQuery, load as kvLoad, save as kvSave } from "./store.js";
@@ -311,15 +312,16 @@ app.get("/api/reminders/due", route(async (req, res) => {
   res.json(rows.filter((t) => t.due_at && !["done", "cancelled"].includes(t.status) && +new Date(t.due_at) <= now && now - new Date(t.due_at) < 864e5)
     .map((t) => ({ id: String(t.id), title: t.title, dueAt: t.due_at })));
 }));
+const assistant = createAssistant({ query: dbQuery, listTasks, updateTask, queueAll: queue.all });
 app.post("/api/chat", aiLimit, route(async (req, res) => {
-  const message = String(req.body.message || "").trim();
+  const message = stripWake(req.body.message || "");
   if (!message || message.length > 10000) return res.status(400).json({ error: "Message must be 1–10000 characters" });
   let conversation = req.body.conversationId ? await findConversation(req.body.conversationId) : null;
   if (req.body.conversationId && !conversation) return res.status(404).json({ error: "Conversation not found" });
   if (conversation && conversation.kind !== "assistant") return res.status(400).json({ error: "Chat can only continue NOVA assistant conversations. Start a new chat instead." });
   if (!conversation) conversation = await createConversation({ kind: "assistant", platform: "nova", title: message.slice(0, 70) || "NOVA chat" });
   await addMessage(conversation.id, { role: "user", sender: "you", content: message });
-  let reply = await memoryCommand(message);
+  let reply = await memoryCommand(message) || await assistant(message, req.userId);
   // Small, explicit tool layer: these commands execute NOVA's own reversible controls or read-only queries.
   const reminder = reply ? null : parseReminder(message);
   if (reminder) {

@@ -39,6 +39,7 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
     private var active = false
     private var busy = false
     private var awaitingCommand = false
+    private var caption = ""
     private var wakeLock: PowerManager.WakeLock? = null
     private val prefs by lazy { getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE) }
 
@@ -54,7 +55,7 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
                     override fun onRmsChanged(rmsdB: Float) { }
                     override fun onBufferReceived(buffer: ByteArray?) { }
                     override fun onEndOfSpeech() { }
-                    override fun onError(error: Int) { if (active && !busy) handler.postDelayed({ listen() }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 900L else 500L) }
+                    override fun onError(error: Int) { if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) awaitingCommand = false; if (active && !busy) handler.postDelayed({ listen() }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 900L else 500L) }
                     override fun onResults(results: Bundle?) {
                         if (!active || busy) return
                         val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
@@ -62,18 +63,22 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
                         if (words.equals("stop listening", true) || words.equals("stop NOVA", true) || words.equals("goodbye NOVA", true)) {
                             stopSelf(); return
                         }
+                        var command = words
                         if (!awaitingCommand) {
-                            if (containsWakePhrase(words)) {
+                            if (!containsWakePhrase(words)) { listen(); return }
+                            // "Hey NOVA, remind me..." in one breath: keep what follows the wake phrase.
+                            command = words.replace(Regex("^.*?\\bnova\\b[\\s,.:!]*", RegexOption.IGNORE_CASE), "")
+                            if (command.isBlank()) {
                                 awaitingCommand = true
                                 updateNotification("NOVA activated · listening for your request")
                                 handler.postDelayed({ listen() }, 250)
-                            } else listen()
-                            return
+                                return
+                            }
                         }
                         awaitingCommand = false
                         busy = true
                         updateNotification("NOVA is thinking…")
-                        Thread { sendToNova(words) }.start()
+                        Thread { sendToNova(command) }.start()
                     }
                     override fun onPartialResults(partialResults: Bundle?) { }
                     override fun onEvent(eventType: Int, params: Bundle?) { }
@@ -84,6 +89,10 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_INTERRUPT) {
+            if (tts?.isSpeaking == true) { tts?.stop(); finishTurn(true) }
+            return START_NOT_STICKY
+        }
         if (prefs.getString("api_secret", null).isNullOrBlank()) { stopSelf(); return START_NOT_STICKY }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { stopSelf(); return START_NOT_STICKY }
         if (!active) {
@@ -173,18 +182,19 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
             val reply = json.optString("reply", "I couldn't form a reply.")
             json.optString("conversationId").takeIf { it.isNotBlank() }?.let { prefs.edit().putString("conversation_id", it).apply() }
             handler.post {
-                updateNotification("NOVA is replying…")
+                caption = reply
+                updateNotification(reply)
                 if (ttsReady && tts != null) tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, UTTERANCE_REPLY)
-                else finishTurn()
+                else finishTurn(true)
             }
         } catch (e: Exception) {
             handler.post { updateNotification("NOVA connection error · say Hey NOVA to retry"); finishTurn() }
         } finally { connection?.disconnect() }
     }
 
-    private fun finishTurn() {
+    private fun finishTurn(followUp: Boolean = false) {
         busy = false
-        awaitingCommand = false
+        awaitingCommand = followUp // one follow-up without the wake phrase
         if (active) handler.postDelayed({ listen() }, 650)
     }
 
@@ -194,7 +204,7 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
             tts?.language = Locale.getDefault()
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) { }
-                override fun onDone(utteranceId: String?) { if (utteranceId == UTTERANCE_REPLY) handler.post { finishTurn() } }
+                override fun onDone(utteranceId: String?) { if (utteranceId == UTTERANCE_REPLY) handler.post { if (busy) finishTurn(true) } }
                 @Deprecated("Deprecated by Android")
                 override fun onError(utteranceId: String?) { if (utteranceId == UTTERANCE_REPLY) handler.post { finishTurn() } }
             })
@@ -237,6 +247,8 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
             .setContentText(message)
             .setContentIntent(openIntent)
             .setOngoing(true)
+            .setStyle(Notification.BigTextStyle().bigText(if (caption.isBlank()) message else caption)) // caption of the last reply
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_next, "Interrupt", PendingIntent.getService(this, 13, Intent(this, VoiceAssistantService::class.java).setAction(ACTION_INTERRUPT), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)).build())
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause, "Stop", stopIntent).build())
             .build()
     }
@@ -261,6 +273,7 @@ class VoiceAssistantService : Service(), TextToSpeech.OnInitListener {
 
     companion object {
         const val ACTION_STOP = "com.nova.companion.STOP_VOICE_ASSISTANT"
+        const val ACTION_INTERRUPT = "com.nova.companion.INTERRUPT"
         private const val CHANNEL_ID = "nova_voice_assistant"
         private const val NOTIFICATION_ID = 7405
         private const val UTTERANCE_REPLY = "nova-service-reply"
