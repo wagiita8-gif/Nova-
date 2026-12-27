@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { PLATFORM_RULES, rulesFor, validateTarget } from "./platform-rules.js";
 import { checkImage } from "./media-validation.js";
+import { MAX_VIDEO_BYTES, MAX_TOTAL_VIDEO_STORAGE_BYTES, ALLOWED_VIDEO_TYPES } from "./video-validation.js";
 import { checkCaptionClaims } from "./studio/methods.js";
 
 const MAX_TARGETS = 4;
@@ -23,7 +24,7 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
         ...r, connected: !!platforms[name]?.enabled(), recurringSchedule: !!settings.platforms?.[name]?.enabled && !!settings.platforms?.[name]?.times?.length,
       }])),
       library: !!library,
-      video: { supported: false, note: "Video and Reels are not supported yet. Phase 1 covers text and images." },
+      video: { supported: true, maxBytes: MAX_VIDEO_BYTES, maxStorageBytes: MAX_TOTAL_VIDEO_STORAGE_BYTES, mimeTypes: ALLOWED_VIDEO_TYPES, formats: { facebook: "Page video", instagram: "Reel" } },
     };
   }
 
@@ -59,6 +60,9 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
       if (m && typeof m === "object" && m.upload) {
         const decoded = decodeUpload({ ...m.upload, altText: m.upload.altText || target.altText });
         if (decoded.error) errors.push(decoded.error); else mediaPlan = { kind: "upload", ...decoded };
+      } else if (m && typeof m === "object" && m.videoUploadId) {
+        if (!media.hasVideoUpload || !(await media.hasVideoUpload(String(m.videoUploadId)))) errors.push("That video upload expired or was not found. Upload the video again.");
+        else mediaPlan = { kind: "video-upload", uploadId: String(m.videoUploadId) };
       } else if (m && typeof m === "object" && m.assetId !== undefined) {
         // An image from the studio library. It must be approved, must have a known licence before auto-scheduling,
         // and the text may not claim more than the way it was made supports.
@@ -66,16 +70,16 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
         else {
           const asset = await library.getForComposer(String(m.assetId));
           if (!asset) errors.push("That library image was not found.");
-          else if (asset.kind !== "image") errors.push("Only images can be used in posts right now.");
+          else if (asset.kind !== "image") errors.push("Only images from the library can be used in posts.");
           else if (asset.status !== "approved") errors.push(`Approve "${asset.title || "this image"}" in the library before publishing it.`);
           else if (target.approve === true && (!asset.license || asset.license === "unknown")) errors.push("This image has no recorded licence. Record its licence in the library first, or save the post for review.");
           else { mediaPlan = { kind: "asset", asset }; errors.push(...checkCaptionClaims(target.caption, asset.method)); }
         }
       } else if (m && typeof m === "object" && m.sameAs !== undefined) {
         const source = targets[m.sameAs];
-        if (!Number.isInteger(m.sameAs) || m.sameAs === index || !(source?.media?.upload || source?.media?.assetId !== undefined)) errors.push("\"Same image\" must point to another platform in this post that has an uploaded or library image.");
+        if (!Number.isInteger(m.sameAs) || m.sameAs === index || !(source?.media?.upload || source?.media?.assetId !== undefined || source?.media?.videoUploadId)) errors.push("\"Same media\" must point to another platform in this post that has an uploaded image or video.");
         else mediaPlan = { kind: "copy", from: m.sameAs };
-      } else if (m) errors.push("Unrecognised media. Use an image upload or \"same image as\" another platform.");
+      } else if (m) errors.push("Unrecognised media. Use an image/video upload, library image or \"same media as\" another platform.");
 
       const v = validateTarget(target, { hasMedia: !!mediaPlan, now: now(), scheduleSettings: settings, timezone: settings.timezone });
       errors.push(...v.errors);
@@ -117,11 +121,25 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
         await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
       }
       for (const p of prepared) {
+        if (p.mediaPlan?.kind !== "video-upload") continue;
+        const item = created.get(p.index);
+        const asset = await media.consumeVideoUpload(p.mediaPlan.uploadId, item.id);
+        await queue.update(item.id, { media: { type: "video", mimeType: asset.mimeType, filename: asset.filename, size: asset.size } });
+      }
+      for (const p of prepared) {
         if (p.mediaPlan?.kind !== "copy") continue;
         const item = created.get(p.index);
-        const copied = await media.copyMedia(created.get(p.mediaPlan.from).id, item.id);
-        if (!copied) throw new Error("The image to copy was not found.");
-        await queue.update(item.id, { media: { type: "image", mimeType: copied.mime_type, altText: copied.alt_text } });
+        const sourceItem = created.get(p.mediaPlan.from);
+        const sourcePlan = prepared.find((x) => x.index === p.mediaPlan.from)?.mediaPlan;
+        if (sourcePlan?.kind === "video-upload" || sourcePlan?.kind === "copy" && sourceItem?.media?.type === "video") {
+          const copied = await media.copyVideoMedia(sourceItem.id, item.id);
+          if (!copied) throw new Error("The video to copy was not found.");
+          await queue.update(item.id, { media: { type: "video", mimeType: copied.mime_type, filename: copied.filename, size: copied.size } });
+        } else {
+          const copied = await media.copyMedia(sourceItem.id, item.id);
+          if (!copied) throw new Error("The image to copy was not found.");
+          await queue.update(item.id, { media: { type: "image", mimeType: copied.mime_type, altText: copied.alt_text } });
+        }
       }
     } catch (error) {
       await rollback();
@@ -185,11 +203,11 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
 
   async function removeMedia(id) {
     const { item } = await assertEditable(id);
-    const needsImage = (item.platforms || []).some((p) => rulesFor(p)?.mediaRequired);
-    if (needsImage && item.approved) throw httpError(409, "Instagram needs an image. Upload a replacement instead, or reject the post.");
+    const needsMedia = (item.platforms || []).some((p) => rulesFor(p)?.mediaRequired);
+    if (needsMedia && item.approved) throw httpError(409, "Instagram needs media. Upload a replacement instead, or reject the post.");
     await media.deleteMedia(id);
     await queue.update(id, { media: null });
-    await logEvent("queue_image_removed", { id });
+    await logEvent("queue_media_removed", { id });
     return queue.get(id);
   }
 

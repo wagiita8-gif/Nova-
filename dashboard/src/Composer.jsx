@@ -3,7 +3,9 @@ import { parseTags, fullLength, buildTargets } from "./composerLogic.js";
 
 const ORDER = ["facebook", "instagram"];
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const VIDEO_TYPES = ["video/mp4", "video/quicktime"];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024;
 
 const blankContent = () => ({ caption: "", hashtags: "", file: null, altText: "", assetId: "", assetTitle: "" });
 const blankPlan = () => ({ scheduleMode: "slot", localAt: "", approve: true });
@@ -31,25 +33,31 @@ function LibraryPicker({ call, onPick }) {
 
 function ContentEditor({ title, content, onChange, limits, setNotice, call }) {
   const tags = parseTags(content.hashtags);
+  const previewUrl = useMemo(() => content.file && content.file.type.startsWith("video/") ? URL.createObjectURL(content.file) : "", [content.file]);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
   return (
     <div className="compose-panel">
       <b>{title}</b>
       <textarea rows={5} value={content.caption} onChange={(e) => onChange({ ...content, caption: e.target.value })} placeholder="Write the caption…" />
       <input value={content.hashtags} onChange={(e) => onChange({ ...content, hashtags: e.target.value })} placeholder="Hashtags, separated by spaces (optional)" />
       <small className="line">{limits.map((l) => <span key={l.name} className={fullLength(content) > l.max || tags.length > l.maxTags ? "over" : ""}>{l.label}: {fullLength(content)}/{l.max} characters, {tags.length}/{l.maxTags} hashtags{limits.length > 1 ? " · " : ""}</span>)}</small>
-      <label className="line">Image (PNG, JPEG or WebP, up to 8 MB)
-        <input type="file" accept={IMAGE_TYPES.join(",")} onChange={(e) => {
+      <label className="line">Media (PNG/JPEG/WebP image up to 8 MB, or MP4/MOV video up to 50 MB)
+        <input type="file" accept={[...IMAGE_TYPES, ...VIDEO_TYPES].join(",")} onChange={(e) => {
           const file = e.target.files?.[0];
           if (!file) return onChange({ ...content, file: null });
-          if (!IMAGE_TYPES.includes(file.type)) { setNotice("Use a PNG, JPEG or WebP image."); e.target.value = ""; return; }
-          if (file.size > MAX_IMAGE_BYTES) { setNotice("That image is larger than 8 MB."); e.target.value = ""; return; }
+          const image = IMAGE_TYPES.includes(file.type);
+          const video = VIDEO_TYPES.includes(file.type);
+          if (!image && !video) { setNotice("Use a PNG, JPEG, WebP, MP4 or MOV file."); e.target.value = ""; return; }
+          if (image && file.size > MAX_IMAGE_BYTES) { setNotice("That image is larger than 8 MB."); e.target.value = ""; return; }
+          if (video && file.size > MAX_VIDEO_BYTES) { setNotice("That video is larger than 50 MB."); e.target.value = ""; return; }
           onChange({ ...content, file, assetId: "", assetTitle: "" });
         }} />
       </label>
       {call && <LibraryPicker call={call} onPick={(a) => onChange({ ...content, assetId: a.id, assetTitle: a.title || "library image", file: null })} />}
       {content.assetId && <small className="line">Library image: {content.assetTitle} <button className="link" onClick={() => onChange({ ...content, assetId: "", assetTitle: "" })}>remove</button></small>}
-      {content.file && <input value={content.altText} onChange={(e) => onChange({ ...content, altText: e.target.value })} placeholder="Describe the image (alt text, optional)" />}
-      {content.file && <small className="line">Attached: {content.file.name} <button className="link" onClick={() => onChange({ ...content, file: null })}>remove</button></small>}
+      {content.file?.type.startsWith("video/") && <video className="compose-video-preview" src={previewUrl} controls playsInline preload="metadata" />}
+      {content.file && content.file.type.startsWith("image/") && <input value={content.altText} onChange={(e) => onChange({ ...content, altText: e.target.value })} placeholder="Describe the image (alt text, optional)" />}
+      {content.file && <small className="line">Attached: {content.file.name} · {(content.file.size / (1024 * 1024)).toFixed(1)} MB <button className="link" onClick={() => onChange({ ...content, file: null })}>remove</button></small>}
     </div>
   );
 }
@@ -98,7 +106,8 @@ export function ComposerForm({ rules, call, setNotice, onCreated, initialSelecte
   const submit = async () => {
     setBusy(true); setProblems([]); setResult(null);
     try {
-      const targets = await buildTargets({ chosen, sharedMode, shared, custom, plans, readBase64 });
+      const uploadVideo = (file) => call("/api/composer/video-upload", "POST", file);
+      const targets = await buildTargets({ chosen, sharedMode, shared, custom, plans, readBase64, uploadVideo });
       const created = await call("/api/composer/posts", "POST", { targets });
       setResult(created);
       setNotice(`Created ${created.items.length} post${created.items.length === 1 ? "" : "s"}.`);
@@ -114,7 +123,7 @@ export function ComposerForm({ rules, call, setNotice, onCreated, initialSelecte
   return (
     <div className="compose">
       <h2>Compose</h2>
-      <p>Write once, or write a different post for each platform. Every platform gets its own independent post with its own caption, image and schedule.</p>
+      <p>Write once, or write a different post for each platform. Every platform gets its own independent post with its own caption, media and schedule.</p>
       <div className="chips">
         {ORDER.map((p) => {
           const info = rules.platforms[p];
@@ -127,8 +136,8 @@ export function ComposerForm({ rules, call, setNotice, onCreated, initialSelecte
         ? <ContentEditor title={chosen.length > 1 ? "Content for all platforms" : "Content"} content={shared} onChange={setShared} limits={limits(chosen)} setNotice={setNotice} call={call} />
         : chosen.map((p) => <ContentEditor key={p} title={`${rules.platforms[p].label} content`} content={custom[p] || blankContent()} onChange={(c) => setCustom((s) => ({ ...s, [p]: c }))} limits={limits([p])} setNotice={setNotice} call={call} />))}
       {chosen.map((p) => <PlanEditor key={p} platform={p} rules={rules} plan={plans[p] || blankPlan()} onChange={(pl) => setPlans((s) => ({ ...s, [p]: pl }))} />)}
-      {chosen.includes("instagram") && !contentFor("instagram").file && !contentFor("instagram").assetId && <p className="notice-line">Instagram needs an image.</p>}
-      <p><small>Video and Reels are not supported yet.</small></p>
+      {chosen.includes("instagram") && !contentFor("instagram").file && !contentFor("instagram").assetId && <p className="notice-line">Instagram needs an image or video.</p>}
+      <p><small>Videos publish as Facebook Page videos and Instagram Reels. Instagram requires a video or image.</small></p>
       <button className="go" disabled={busy || !chosen.length} onClick={submit}>{busy ? "Creating…" : `Create ${chosen.length > 1 ? "posts" : "post"}`}</button>
       {problems.length > 0 && <div className="card problems"><b>Nothing was created. Please fix:</b>{problems.map((p, i) => <div key={i}><b>{p.platform}</b><ul>{p.errors.map((e, n) => <li key={n}>{e}</li>)}</ul></div>)}</div>}
       {result && <div className="card"><b>Created</b>{result.items.map((it) => <small className="line" key={it.id}>{it.platform}: {it.error ? `created, but scheduling failed: ${it.error}` : it.approved ? (it.scheduling?.[0]?.scheduled_at ? `scheduled for ${new Date(it.scheduling[0].scheduled_at).toLocaleString()}` : it.scheduling?.[0]?.note || it.status) : "saved for review in the queue"}</small>)}</div>}
@@ -168,7 +177,7 @@ export function EditPost({ item, call, timezone, setNotice, onSaved }) {
       <label className="row"><input type="checkbox" checked={changeTime} onChange={(e) => setChangeTime(e.target.checked)} /> Change the publish time</label>
       {changeTime && <input type="datetime-local" value={localAt} onChange={(e) => setLocalAt(e.target.value)} />}
       {changeTime && <small className="line">Times use {timezone}. Changing the time only affects this post.</small>}
-      <div className="row"><button className="go" disabled={busy} onClick={save}>Save changes</button>{item.media && <button disabled={busy} onClick={removeImage}>Remove image</button>}</div>
+      <div className="row"><button className="go" disabled={busy} onClick={save}>Save changes</button>{item.media && <button disabled={busy} onClick={removeImage}>Remove media</button>}</div>
       {problems.map((p, i) => <ul key={i} className="problems">{p.errors.map((e, n) => <li key={n}>{e}</li>)}</ul>)}
     </div>
   );

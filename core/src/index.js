@@ -11,7 +11,7 @@ import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectIte
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
-import { saveMedia, getPublicInstagramMedia, copyMedia, deleteMedia } from "./media.js";
+import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { query as dbQuery, load as kvLoad, save as kvSave } from "./store.js";
 import { saveMedia as saveMediaForStudio, reserveDailyImage } from "./media.js";
@@ -51,6 +51,7 @@ app.use(cors({ origin(origin, callback) {
 const accounts = createAccounts({ db: { query: dbQuery } });
 app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
+app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
@@ -65,6 +66,14 @@ async function publish(item) { return approveAndSchedule(item); }
 
 app.get("/", (req, res) => res.send("NOVA core is alive"));
 app.get("/health", (req, res) => res.json({ ok: true, service: "nova-core" }));
+app.get("/media/public-video/:itemId", route(async (req, res) => {
+  const { itemId } = req.params;
+  if (!verifyPublicMediaUrl(itemId, req.query.expires, req.query.signature)) return res.status(403).json({ error: "Invalid or expired media URL." });
+  const media = await getPublicVideo(itemId);
+  if (!media) return res.status(404).json({ error: "Post video not found." });
+  res.set({ "Content-Type": media.mimeType, "Content-Length": String(media.data.length), "Cache-Control": "private, no-store, max-age=0", "X-Content-Type-Options": "nosniff" });
+  res.send(media.data);
+}));
 app.get("/media/public/:itemId", route(async (req, res) => {
   const { itemId } = req.params;
   if (!verifyPublicMediaUrl(itemId, req.query.expires, req.query.signature)) return res.status(403).json({ error: "Invalid or expired media URL." });
@@ -143,7 +152,7 @@ registerStudioRoutes(app, { videos: studioVideos, route, aiLimit, syncLimit, lib
 const composer = createComposer({
   queue, platforms, logEvent, library: studioLibrary,
   scheduler: { approveAndSchedule, rejectItem, getScheduleSettings, getJobsForItem },
-  media: { saveMedia, copyMedia, deleteMedia },
+  media: { saveMedia, copyMedia, deleteMedia, hasVideoUpload, consumeVideoUpload, copyVideoMedia },
 });
 // Validation problems carry per-platform details, so these routes answer them directly.
 const composerRoute = (fn) => async (req, res) => {
@@ -154,6 +163,15 @@ const composerRoute = (fn) => async (req, res) => {
   }
 };
 app.get("/api/composer/rules", route(async (req, res) => res.json(await composer.rules())));
+app.post("/api/composer/video-upload", syncLimit, route(async (req, res) => {
+  if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: "Upload an MP4 or MOV video file directly." });
+  const filenameHeader = String(req.get("x-file-name") || "nova-video.mp4");
+  let filename = "nova-video.mp4";
+  try { filename = decodeURIComponent(filenameHeader).slice(0, 180) || filename; } catch { /* use safe default */ }
+  const asset = await saveVideoUpload({ mimeType: req.get("content-type"), filename, data: req.body });
+  await logEvent("composer_video_uploaded", { uploadId: asset.uploadId, mimeType: asset.mimeType, bytes: asset.size });
+  res.status(201).json(asset);
+}));
 app.post("/api/composer/posts", composerRoute(async (req, res) => res.status(201).json(await composer.createPosts(req.body))));
 app.patch("/api/queue/:id", composerRoute(async (req, res) => res.json(await composer.editItem(req.params.id, req.body || {}))));
 app.delete("/api/queue/:id/media", composerRoute(async (req, res) => res.json(await composer.removeMedia(req.params.id))));
@@ -284,7 +302,7 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
         await approveAndSchedule(item);
       }
       const imageRequired = targets.includes("instagram");
-      reply = `I created “${item.title}” and added it to your queue. ${targets.length ? `Available platforms: ${targets.join(", ")}.` : "No social publishing platforms are connected yet."} ${autoApproved ? "It was auto-approved and scheduled where possible." : imageRequired ? "Instagram needs an image, so it is waiting for you to attach one and approve the post." : "It is waiting for your approval."}`;
+      reply = `I created “${item.title}” and added it to your queue. ${targets.length ? `Available platforms: ${targets.join(", ")}.` : "No social publishing platforms are connected yet."} ${autoApproved ? "It was auto-approved and scheduled where possible." : imageRequired ? "Instagram needs an image or video, so it is waiting for you to attach media and approve the post." : "It is waiting for your approval."}`;
     }
   }
   if (!reply) {

@@ -1,4 +1,4 @@
-import { getInstagramMediaUrl } from "../media.js";
+import { getInstagramMediaUrl, getInstagramVideoUrl } from "../media.js";
 import { countHashtags } from "../platform-rules.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
@@ -67,19 +67,45 @@ export default {
     if (!this.enabled()) return { ok: false, permanent: true, note: this.unavailableReason };
     if (!item?.id) return { ok: false, permanent: true, note: "Instagram publishing requires a valid NOVA queue item." };
 
-    let imageUrl;
-    try {
-      imageUrl = await getInstagramMediaUrl(item.id);
-    } catch (error) {
-      return { ok: false, permanent: true, note: error.message };
-    }
-    if (!imageUrl) {
-      return { ok: false, permanent: true, note: "Instagram Feed publishing requires an image. Attach an image to this queued post before approving or scheduling it." };
-    }
-
     const caption = captionFor(item);
     const tagCount = countHashtags(caption);
     if (tagCount > 30) return { ok: false, permanent: true, note: `Instagram allows at most 30 hashtags; this post has ${tagCount}. Edit it and try again.` };
+
+    if (item.media?.type === "video") {
+      let videoUrl;
+      try { videoUrl = await getInstagramVideoUrl(item.id); }
+      catch (error) { return { ok: false, permanent: true, note: error.message }; }
+      if (!videoUrl) return { ok: false, permanent: true, note: "Instagram Reels publishing requires an attached MP4 or MOV video." };
+      let container;
+      try {
+        container = await graphRequest(`${encodeURIComponent(process.env.INSTAGRAM_ACCOUNT_ID)}/media`, {
+          method: "POST", body: { media_type: "REELS", video_url: videoUrl, caption, share_to_feed: "true" }
+        });
+      } catch (error) { return { ok: false, note: error.message, permanent: error.status >= 400 && error.status < 500 }; }
+      if (!container.id) return { ok: false, permanent: true, note: "Instagram did not return a Reel container ID." };
+      // Reels are processed asynchronously. Poll at a conservative interval, staying below NOVA's 5-minute stale-job guard.
+      let ready = false;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (attempt > 0) await wait(55_000);
+        let status;
+        try { status = await graphRequest(`${encodeURIComponent(container.id)}?fields=status_code,status`); }
+        catch (error) { return { ok: false, permanent: false, note: `Could not check Instagram Reel processing status (${error.message}). Nothing was published; it will be retried.` }; }
+        if (status.status_code === "FINISHED") { ready = true; break; }
+        if (status.status_code === "ERROR" || status.status_code === "EXPIRED") return { ok: false, permanent: true, note: `Instagram could not process this Reel (${status.status_code}).` };
+      }
+      if (!ready) return { ok: false, permanent: false, note: "Instagram is still processing this Reel. It was not published; NOVA will retry later." };
+      try {
+        const published = await graphRequest(`${encodeURIComponent(process.env.INSTAGRAM_ACCOUNT_ID)}/media_publish`, { method: "POST", body: { creation_id: container.id } });
+        if (!published.id) return { ok: false, note: "Instagram did not confirm a published Reel ID.", uncertain: true };
+        return { ok: true, id: published.id, containerId: container.id, note: "Reel published to the connected Instagram account." };
+      } catch (error) { return { ok: false, note: error.message, uncertain: true }; }
+    }
+
+    let imageUrl;
+    try { imageUrl = await getInstagramMediaUrl(item.id); }
+    catch (error) { return { ok: false, permanent: true, note: error.message }; }
+    if (!imageUrl) return { ok: false, permanent: true, note: "Instagram Feed publishing requires an image or Reel video." };
+
     let container;
     try {
       container = await graphRequest(`${encodeURIComponent(process.env.INSTAGRAM_ACCOUNT_ID)}/media`, {

@@ -21,6 +21,17 @@ test("shared mode uploads the image once and points the other platforms at it", 
   assert.deepEqual(t[1].media, { sameAs: 0 });
   assert.deepEqual(t.map((x) => x.caption), ["Same", "Same"]);
 });
+
+test("shared video upload is uploaded once and shared with the other platform", async () => {
+  const shared = { caption: "A Reel", hashtags: "story", file: file("episode.mp4", "video/mp4"), altText: "" };
+  const uploads = [];
+  const uploadVideo = async (f) => { uploads.push(f.name); return { uploadId: "video-upload-1" }; };
+  const t = await buildTargets({ chosen: ["facebook", "instagram"], sharedMode: true, shared, custom: {}, plans, readBase64: read, uploadVideo });
+  assert.deepEqual(uploads, ["episode.mp4"]);
+  assert.deepEqual(t[0].media, { videoUploadId: "video-upload-1" });
+  assert.deepEqual(t[1].media, { sameAs: 0 });
+});
+
 test("custom mode: different text and a different image per platform, each uploaded separately", async () => {
   const custom = { facebook: { caption: "B", hashtags: "", file: file("fb.png"), altText: "" }, instagram: { caption: "A", hashtags: "reel", file: file("ig.jpg", "image/jpeg"), altText: "" } };
   const t = await buildTargets({ chosen: ["instagram", "facebook"], sharedMode: false, shared: {}, custom, plans, readBase64: read });

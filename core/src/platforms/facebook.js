@@ -1,5 +1,5 @@
 // Facebook Page publishing adapter. Ordinary personal-profile publishing is not supported here.
-import { getMedia } from "../media.js";
+import { getMedia, getVideoMedia } from "../media.js";
 import { classifyFacebookError } from "./facebook-errors.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
@@ -64,11 +64,21 @@ export default {
     if (!resolved.ok) return { ok: false, note: resolved.note };
 
     const message = [item.caption, (item.hashtags || []).map((tag) => tag.startsWith("#") ? tag : `#${tag}`).join(" ")].filter(Boolean).join("\n\n");
-    const media = await getMedia(item.id);
+    const media = item.media?.type === "video" ? null : await getMedia(item.id);
+    const video = item.media?.type === "video" ? await getVideoMedia(item.id) : null;
+    if (item.media?.type === "video" && !video) return { ok: false, permanent: true, note: "The queued video file is missing from NOVA storage. Reattach the video before publishing." };
     let res;
     const headers = { Authorization: `Bearer ${resolved.token}` };
 
-    if (media) {
+    if (video) {
+      const form = new FormData();
+      form.append("description", message);
+      form.append("published", "true");
+      form.append("source", new Blob([video.data], { type: video.mimeType }), video.filename || `nova-${item.id}.mp4`);
+      res = await fetch(`https://graph-video.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/videos`, {
+        method: "POST", headers, body: form, signal: AbortSignal.timeout(180000)
+      });
+    } else if (media) {
       const form = new FormData();
       form.append("caption", message);
       form.append("published", "true");
@@ -86,7 +96,7 @@ export default {
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) return classifyFacebookError(res.status, data);
-    return { ok: true, note: media ? "image post published to configured Facebook Page" : "text post published to configured Facebook Page", id: data.id, media: !!media };
+    return { ok: true, note: video ? "video post submitted to configured Facebook Page" : media ? "image post published to configured Facebook Page" : "text post published to configured Facebook Page", id: data.id, media: !!(media || video), mediaType: video ? "video" : media ? "image" : "text" };
   },
   /** Token / Page sanity check for the dashboard. Reads only; posts nothing. */
   async check() {

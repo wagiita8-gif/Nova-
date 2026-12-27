@@ -24,3 +24,15 @@ test("Instagram sizing pads only as far as needed when the shape is outside the 
   assert.deepEqual(instagramTargetSize(3000, 1000), { width: 1080, height: 565 }); // too wide -> 1.91:1 canvas
   assert.deepEqual(instagramTargetSize(0, 0), { width: 1080, height: 1080 });
 });
+
+
+import { checkVideo, MAX_VIDEO_BYTES } from "../src/video-validation.js";
+
+test("video validation accepts MP4/MOV ftyp containers and rejects wrong type, signature and oversize files", () => {
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftyp"), Buffer.from("isom"), Buffer.alloc(16)]);
+  assert.equal(checkVideo("video/mp4", mp4), null);
+  assert.equal(checkVideo("video/quicktime", mp4), null);
+  assert.match(checkVideo("video/webm", mp4), /MP4 or MOV/);
+  assert.match(checkVideo("video/mp4", Buffer.from("not a video")), /does not appear/);
+  assert.match(checkVideo("video/mp4", Buffer.alloc(MAX_VIDEO_BYTES + 1)), /50 MB/);
+});

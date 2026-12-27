@@ -1,13 +1,13 @@
-# NOVA multi-platform composer (Phase 1: text and images)
+# NOVA multi-platform composer (text, images and video)
 
 Built on `NOVA-v0_4-Instagram-comments-DMs.zip`. Design and audit: `COMPOSER-AUDIT-AND-DESIGN.md`.
 No new environment variables. `FB_PAGE_TOKEN` and every existing variable are untouched.
 
 ## How it works
 
-A composer submission creates **one queue item per selected platform** (a "variant"). All variants from one submission share a `groupId`. Each variant has its own caption, hashtags, image, schedule, approval state and publishing job, so platforms are fully independent:
+A composer submission creates **one queue item per selected platform** (a "variant"). All variants from one submission share a `groupId`. Each variant has its own caption, hashtags, image or video, schedule, approval state and publishing job, so platforms are fully independent:
 
-- Instagram: image with caption A, exactly 20:00 tomorrow. Facebook: a different image with caption B, 07:30 the day after. Or the same text and the same image on both. Rejecting, editing or failing one never touches the other.
+- Instagram: Reel with caption A, exactly 20:00 tomorrow. Facebook: a different video or image with caption B, 07:30 the day after. Or the same text and media on both. Rejecting, editing or failing one never touches the other.
 - Existing items, the AI idea generator, chat posting, adapters and the scheduler keep working unchanged.
 
 ## Schedule modes (per platform)
@@ -20,16 +20,16 @@ A composer submission creates **one queue item per selected platform** (a "varia
 
 | Route | Purpose |
 |---|---|
-| `GET /api/composer/rules` | Connected platforms, limits, timezone, and `video.supported: false` |
-| `POST /api/composer/posts` | Create variants. Body `{ title?, targets:[{ platform, caption, hashtags, approve, schedule, media }] }`. `media` is `{upload:{mimeType,data(base64),altText?}}`, or `{sameAs:<index of another target>}`. Up to 4 targets, one per platform; request body up to 30 MB |
+| `GET /api/composer/rules` | Connected platforms, limits, timezone, and supported video formats |
+| `POST /api/composer/posts` | Create variants. Body `{ title?, targets:[{ platform, caption, hashtags, approve, schedule, media }] }`. `media` is an image `{upload:{mimeType,data(base64),altText?}}`, video `{videoUploadId}`, library image `{assetId}`, or `{sameAs:<index of another target>}`. Up to 4 targets, one per platform; request body up to 30 MB |
 | `PATCH /api/queue/:id` | Edit `caption`, `hashtags`, `title`, `schedule` of one post that has not started publishing |
-| `DELETE /api/queue/:id/media` | Remove a post's image (refused for an approved Instagram post) |
+| `DELETE /api/queue/:id/media` | Remove a post's media (refused for an approved Instagram post) |
 
 Existing routes (`/api/queue/:id/media`, approve, reject, retry, ideas/generate) are unchanged.
 
 ## Rules enforced before anything is created
 
-Instagram: image required, caption plus hashtags at most 2200 characters, at most 30 hashtags. Facebook: text with an optional image; NOVA caps captions at 5000 characters (its own cap, not a Facebook limit). Images: PNG, JPEG or WebP, up to 8 MB, content must match the declared type. Validation is all-or-nothing: if any platform has a problem, nothing is created and the response lists the problems per platform. If saving fails midway, what was created is rolled back (items are marked rejected and their images deleted).
+Instagram: image or video required, caption plus hashtags at most 2200 characters, at most 30 hashtags. Facebook: text with optional image or video; NOVA caps captions at 5000 characters (its own cap, not a Facebook limit). Images: PNG, JPEG or WebP, up to 8 MB, content must match the declared type. Videos: MP4 or MOV, up to 50 MB, with an ISO-BMFF `ftyp` signature. Validation is all-or-nothing: if any platform has a problem, nothing is created and the response lists the problems per platform. If saving fails midway, what was created is rolled back (items are marked rejected and their images deleted).
 
 ## Other changes in this version
 
@@ -40,18 +40,21 @@ Instagram: image required, caption plus hashtags at most 2200 characters, at mos
 
 ## Not included yet
 
-Video and Reels (needs a large-file path and asynchronous publishing; see the design document), carousels, Stories, TikTok, YouTube. The composer says "not supported yet" instead of pretending.
+Carousels, Stories, TikTok and YouTube. These formats are not offered in Compose yet.
 
 ## Files
 
-New: `core/src/composer.js`, `core/src/platform-rules.js`, `core/src/media-validation.js`, `dashboard/src/Composer.jsx`, `dashboard/src/composerLogic.js`, tests (`core/test/composer.test.js`, `platform-rules.test.js`, `media-validation.test.js`, `integration/composer.integration.test.js`, `dashboard/src/composerLogic.test.js`).
-Modified: `core/src/index.js` (routes and a 30 MB parser for the composer route only), `core/src/scheduler.js`, `core/src/media.js`, `core/src/platforms/instagram.js`, `core/src/schedule-logic.js`, `dashboard/src/App.jsx`, `dashboard/src/styles.css`, `.github/workflows/ci.yml`, docs.
-Untouched: Facebook adapter, Instagram engagement, comment manager and autopilot, auth, brain, conversations.
+New: `core/src/composer.js`, `core/src/platform-rules.js`, `core/src/media-validation.js`, `core/src/video-validation.js`, `dashboard/src/Composer.jsx`, `dashboard/src/composerLogic.js`, tests (`core/test/composer.test.js`, `platform-rules.test.js`, `media-validation.test.js`, `integration/composer.integration.test.js`, `dashboard/src/composerLogic.test.js`).
+Modified: `core/src/index.js` (routes and raw video upload parser), `core/src/auth.js` (signed public video route exemption), `core/src/media.js`, `core/src/composer.js`, `core/src/platform-rules.js`, `core/src/platforms/facebook.js`, `core/src/platforms/instagram.js`, `core/src/schedule-logic.js`, `dashboard/src/App.jsx`, `dashboard/src/styles.css`, `.github/workflows/ci.yml`, docs.
+Untouched: Instagram engagement, comment manager and autopilot, brain, conversations, existing scheduler behavior.
 
 ## What was and was not tested
 
-Run: syntax check of every backend file; all backend unit tests (including 13 composer tests against in-memory fakes, rules, image sizing, exact-time resolution); 6 dashboard logic tests; a render smoke test of the composer and editor in 7 states with React's server renderer (21 checks); a dashboard bundle with esbuild.
-Not run (no Postgres, `sharp`, Express, Vite browser or Meta access here): all SQL, the real server routes, `vite build`, the `sharp` image conversion, any click-through in a browser, and every live Facebook or Instagram call. The database tests in `core/test/integration/` were written and will run in CI; I have not executed them. Verify on the live site before relying on it.
+- 48 targeted unit tests passed across composer, platform rules, media validation, video validation, auth and dashboard composer logic.
+- Syntax checks passed for all backend source and test JavaScript files.
+- TypeScript's JSX transpiler reported no diagnostics for `Composer.jsx`, `composerLogic.js` and `App.jsx`.
+- The uploaded Fruit Drama MP4 passed the new MP4 container-signature validation; inspection showed H.264 video, AAC audio, 540×960 and 70 seconds.
+- Not tested here: the real Neon SQL writes, a full Vite production build, Render request limits, or live Facebook/Instagram publishing. Those require the deployed environment and connected Meta accounts. Do not treat the API adapters as live-verified until a review-only post succeeds on each platform.
 
 ## Checking it after deployment
 
@@ -59,3 +62,13 @@ Not run (no Postgres, `sharp`, Express, Vite browser or Meta access here): all S
 2. Create an Instagram post (with image) saved for review and a Facebook post saved for review. Both appear in the queue, each with its own text and the same group tag.
 3. Edit one caption from the queue card; the other is unchanged.
 4. Create a post with an exact time a few minutes ahead for Facebook only, and watch the log for the publish event.
+
+
+## Video support (current implementation)
+
+- Compose accepts MP4 and MOV files up to 50 MB and previews them before submission.
+- Video bytes are stored in dedicated Neon tables; unused uploads expire after 24 hours. Storage is capped at 250 MB total to protect the existing database. No new storage provider or environment variable is required.
+- Facebook publishes through the Page Videos edge using a Page access token. Instagram publishes video as a Reel using a signed HTTPS video URL, then waits for Meta's processing status before calling `media_publish`.
+- Video upload is a separate raw-body request (not base64 JSON), so the ordinary composer JSON size limit is unchanged.
+- This is a first bounded implementation for typical short clips. Larger files and chunked/resumable uploads are not included; the 50 MB per-file and 250 MB total-storage caps are intentional for the current Render/Neon setup.
+- Facebook video publishing requires a Page access token with the Page content permissions. Instagram Reel publishing additionally requires the linked professional account and a public HTTPS `NOVA_PUBLIC_URL`. Test with a review-only post first.

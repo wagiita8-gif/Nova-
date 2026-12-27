@@ -6,10 +6,11 @@ import { Studio } from "./Studio.jsx";
 const API = import.meta.env.VITE_API || "http://localhost:3001";
 export const call = async (path, method = "GET", body) => {
   const key = sessionStorage.getItem("nova_api_key") || localStorage.getItem("nova_token") || "";
+  const isBinary = typeof Blob !== "undefined" && body instanceof Blob;
+  const headers = { ...(isBinary ? { "Content-Type": body.type || "application/octet-stream", "X-File-Name": encodeURIComponent(body.name || "nova-video.mp4") } : body === undefined ? {} : { "Content-Type": "application/json" }), ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   const response = await fetch(API + path, {
-    method,
-    headers: { "Content-Type": "application/json", ...(key ? { Authorization: `Bearer ${key}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    method, headers,
+    body: body === undefined ? undefined : isBinary ? body : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(data.error || `Request failed (${response.status})`); error.details = data.details; throw error; }
@@ -342,7 +343,7 @@ export default function App() {
         <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>
         {queue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
-          {i.media && <small className="line">Image attached · {i.media.mimeType || "image"}</small>}
+          {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
           {i.imagePrompt && <button className="line" onClick={() => navigator.clipboard?.writeText(i.imagePrompt).then(() => setNotice("Image prompt copied. Paste it into ChatGPT or any image tool, then attach the result below."), () => setNotice("Could not copy automatically. Select the prompt text instead."))}>Copy image prompt</button>}
           <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
             <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />

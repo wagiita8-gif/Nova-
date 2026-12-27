@@ -1,3 +1,5 @@
+> Historical Phase 1 design/audit. The video gap described below was addressed later; see `COMPOSER.md` and `VIDEO-COMPOSER-UPDATE.md` for the current bounded MP4/MOV implementation.
+
 # NOVA multi-platform composer: audit and proposed design
 
 Input: `NOVA-v0_4-Instagram-comments-DMs.zip` (extracted at the repository root, no top folder).

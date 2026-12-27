@@ -27,8 +27,13 @@ function setup({ connected = ["facebook", "instagram"], recurring = ["facebook",
     async rejectItem(id) { calls.reject.push(id); items.set(id, { ...items.get(id), status: "rejected" }); },
     async getJobsForItem(id) { return jobs.get(id) || []; },
   };
+  const videoUploads = new Set(["video-upload-1"]);
+  const videoStore = new Map();
   const media = {
-    store,
+    store, videoStore,
+    async hasVideoUpload(id) { return videoUploads.has(id); },
+    async consumeVideoUpload(uploadId, itemId) { if (!videoUploads.has(uploadId)) throw new Error("missing upload"); videoUploads.delete(uploadId); const v = { mimeType: "video/mp4", filename: "test.mp4", size: 1024 }; videoStore.set(itemId, v); return v; },
+    async copyVideoMedia(from, to) { const v = videoStore.get(from); if (!v) return null; videoStore.set(to, v); return { mime_type: v.mimeType, filename: v.filename, size: v.size }; },
     async saveMedia(id, { mimeType, altText }) { if (failSave) throw new Error("disk full"); store.set(id, { mimeType, altText }); return { mimeType, altText, size: 48 }; },
     async copyMedia(from, to) { calls.copy.push([from, to]); const m = store.get(from); if (!m) return null; store.set(to, m); return { mime_type: m.mimeType, alt_text: m.altText }; },
     async deleteMedia(id) { calls.del.push(id); return store.delete(id); },
@@ -77,7 +82,7 @@ test("all-or-nothing: if any platform is invalid nothing is created", async () =
       { platform: "facebook", caption: "Fine post", schedule: { mode: "slot" } },
       { platform: "instagram", caption: "No picture here", schedule: { mode: "slot" } },
     ] }),
-    (e) => e.statusCode === 422 && e.details.length === 1 && e.details[0].platform === "instagram" && /needs an image/.test(e.details[0].errors.join()),
+    (e) => e.statusCode === 422 && e.details.length === 1 && e.details[0].platform === "instagram" && /needs an image or video/.test(e.details[0].errors.join()),
   );
   assert.equal(queue.items.size, 0);
   assert.equal(calls.approve.length, 0);
@@ -174,14 +179,36 @@ test("removing an image: allowed for Facebook, blocked for an approved Instagram
     { platform: "instagram", caption: "IG with pic", media: { sameAs: 0 }, schedule: { mode: "at", localAt: "2026-12-17T11:00" }, approve: true },
     ] });
   const [fb, ig] = r.items;
-  await assert.rejects(() => composer.removeMedia(ig.id), (e) => e.statusCode === 409 && /needs an image/.test(e.message));
+  await assert.rejects(() => composer.removeMedia(ig.id), (e) => e.statusCode === 409 && /needs media/.test(e.message));
   const done = await composer.removeMedia(fb.id);
   assert.equal(done.media, null);
   assert.equal(media.store.has(fb.id), false);
   assert.equal(media.store.has(ig.id), true);
 });
 
-test("rules endpoint reports connection state, limits and that video is not supported yet", async () => {
+
+test("video uploads create video media descriptors and can be shared across platforms", async () => {
+  const { composer, queue, media } = setup();
+  const r = await composer.createPosts({ targets: [
+    { platform: "facebook", caption: "Watch this", media: { videoUploadId: "video-upload-1" }, approve: false },
+    { platform: "instagram", caption: "Watch this", media: { sameAs: 0 }, approve: false },
+  ] });
+  const [fb, ig] = await Promise.all(r.items.map((it) => queue.get(it.id)));
+  assert.equal(fb.media.type, "video");
+  assert.equal(ig.media.type, "video");
+  assert.equal(media.videoStore.size, 2);
+  assert.equal(fb.media.mimeType, "video/mp4");
+});
+
+test("an expired video upload is rejected before queue items are created", async () => {
+  const { composer, queue } = setup();
+  await assert.rejects(() => composer.createPosts({ targets: [
+    { platform: "instagram", caption: "A Reel", media: { videoUploadId: "not-found" }, approve: false },
+  ] }), (e) => e.statusCode === 422 && /expired or was not found/.test(e.details[0].errors.join()));
+  assert.equal(queue.items.size, 0);
+});
+
+test("rules endpoint reports connection state, limits and video support", async () => {
   const { composer } = setup({ connected: ["facebook"], recurring: ["instagram"] });
   const r = await composer.rules();
   assert.equal(r.timezone, "Africa/Nairobi");
@@ -189,7 +216,8 @@ test("rules endpoint reports connection state, limits and that video is not supp
   assert.equal(r.platforms.instagram.connected, false);
   assert.equal(r.platforms.instagram.recurringSchedule, true);
   assert.equal(r.platforms.instagram.maxCaption, 2200);
-  assert.equal(r.video.supported, false);
+  assert.equal(r.video.supported, true);
+  assert.equal(r.video.maxBytes, 50 * 1024 * 1024);
 });
 
 

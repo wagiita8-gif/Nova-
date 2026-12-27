@@ -3,8 +3,8 @@ import { resolveExplicitTime } from "./schedule-logic.js";
 
 export const PLATFORM_RULES = {
   // maxCaption for Facebook is NOVA's own conservative cap, not Facebook's technical limit.
-  facebook: { label: "Facebook Page", maxCaption: 5000, maxHashtags: 30, mediaRequired: false, mediaTypes: ["image"] },
-  instagram: { label: "Instagram", maxCaption: 2200, maxHashtags: 30, mediaRequired: true, mediaTypes: ["image"] },
+  facebook: { label: "Facebook Page", maxCaption: 5000, maxHashtags: 30, mediaRequired: false, mediaTypes: ["image", "video"] },
+  instagram: { label: "Instagram", maxCaption: 2200, maxHashtags: 30, mediaRequired: true, mediaTypes: ["image", "video"] },
 };
 export const rulesFor = (platform) => PLATFORM_RULES[platform] || null;
 
@@ -51,7 +51,7 @@ export function validateTarget(target, { hasMedia = false, now = new Date(), sch
   if (tags.length > rules.maxHashtags) errors.push(`${rules.label} allows at most ${rules.maxHashtags} hashtags (you have ${tags.length}).`);
   const full = buildCaption(caption, tags);
   if (full.length > rules.maxCaption) errors.push(`${rules.label} captions are limited to ${rules.maxCaption} characters including hashtags (you have ${full.length}).`);
-  if (rules.mediaRequired && !hasMedia) errors.push(`${rules.label} needs an image.`);
+  if (rules.mediaRequired && !hasMedia) errors.push(`${rules.label} needs an image or video.`);
 
   const approve = target.approve === true;
   const schedule = target.schedule || { mode: "slot" };

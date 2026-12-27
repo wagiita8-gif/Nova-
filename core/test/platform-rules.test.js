@@ -23,8 +23,8 @@ test("a valid Instagram and Facebook target pass", () => {
   assert.equal(ig.value.scheduleMode, "at");
   assert.equal(ig.value.scheduledFor, "2026-12-17T15:30:00.000Z"); // 18:30 Nairobi
 });
-test("Instagram needs an image; Facebook does not", () => {
-  assert.match(check({ platform: "instagram", caption: "x y z" }, { hasMedia: false }).errors.join(), /needs an image/);
+test("Instagram needs media; Facebook does not", () => {
+  assert.match(check({ platform: "instagram", caption: "x y z" }, { hasMedia: false }).errors.join(), /needs an image or video/);
   assert.equal(check({ platform: "facebook", caption: "text only" }, { hasMedia: false }).ok, true);
 });
 test("caption limits include hashtags, and Instagram allows at most 30", () => {

@@ -10,7 +10,7 @@ export const fullLength = (content) => {
  * Build the /api/composer/posts request.
  * In shared mode the first image is uploaded once and the other platforms point at it with { sameAs: index }.
  */
-export async function buildTargets({ chosen, sharedMode, shared, custom, plans, readBase64 }) {
+export async function buildTargets({ chosen, sharedMode, shared, custom, plans, readBase64, uploadVideo }) {
   const targets = [];
   let firstUpload = -1;
   for (const [index, platform] of chosen.entries()) {
@@ -24,7 +24,12 @@ export async function buildTargets({ chosen, sharedMode, shared, custom, plans, 
       target.media = { assetId: content.assetId }; // an approved image from the studio library
     } else if (content.file) {
       if (sharedMode && firstUpload >= 0) target.media = { sameAs: firstUpload };
-      else {
+      else if (content.file.type.startsWith("video/")) {
+        if (!uploadVideo) throw new Error("Video upload is not available in this dashboard build.");
+        const uploaded = await uploadVideo(content.file);
+        target.media = { videoUploadId: uploaded.uploadId };
+        if (sharedMode) firstUpload = index;
+      } else {
         target.media = { upload: { mimeType: content.file.type, data: await readBase64(content.file), altText: content.altText || undefined } };
         if (sharedMode) firstUpload = index;
       }
