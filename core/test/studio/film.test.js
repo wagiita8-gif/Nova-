@@ -51,8 +51,8 @@ test("characters do not jump between frames", () => {
 });
 test("unsupported actions are rejected, not ignored", () => {
   const film = structuredClone(DEMO_FILM);
-  film.scenes[0].shots[0].events.push({ who: "leo", type: "say", at: 1 });
-  assert.throws(() => validateFilm(film), /Unknown action: say/);
+  film.scenes[0].shots[0].events.push({ who: "leo", type: "fly", at: 1 });
+  assert.throws(() => validateFilm(film), /Unknown action: fly/);
 });
 test("the dashboard engine matches core (run npm run sync-engine)", () => {
   for (const f of ["brand.js", "characterArt.js", "rig.js", "film.js", "demo-film.js"]) {

@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
 import { frame, filmDuration, sceneEvents } from "./engine/film.js";
 import { DEMO_FILM } from "./engine/demo-film.js";
+import { call } from "./App.jsx";
 
-const total = filmDuration(DEMO_FILM);
 
 export function Animation() {
   const [time, setTime] = useState(0), [playing, setPlaying] = useState(false);
+  const [film, setFilm] = useState(DEMO_FILM), [prompt, setPrompt] = useState(""), [status, setStatus] = useState("");
+  const total = filmDuration(film);
+  const make = async () => {
+    setStatus("Directing…");
+    try { setFilm(await call("/api/animation/direct", "POST", { prompt })); setTime(0); setPlaying(false); setStatus(""); } catch (e) { setStatus(e.message); }
+  };
   useEffect(() => {
     if (!playing) return;
     let id, last = performance.now();
@@ -17,20 +23,22 @@ export function Animation() {
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
-  }, [playing]);
+  }, [playing, total]);
   useEffect(() => { if (time >= total) setPlaying(false); }, [time]);
-  const events = sceneEvents(DEMO_FILM.scenes[0]);
+  const events = sceneEvents(film.scenes[0]);
   return (
     <div>
-      <h3>{DEMO_FILM.title}</h3>
-      <div className="film" dangerouslySetInnerHTML={{ __html: frame(DEMO_FILM, time) }} />
+      <textarea aria-label="Story" placeholder="Describe your story" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+      <button className="go" disabled={!prompt.trim()} onClick={make}>Animate</button> <span>{status}</span>
+      <h3>{film.title}</h3>
+      <div className="film" dangerouslySetInnerHTML={{ __html: frame(film, time) }} />
       <div className="row">
         <button className="go" onClick={() => { if (time >= total) setTime(0); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</button>
         <button onClick={() => { setTime(0); setPlaying(false); }}>Restart</button>
         <span>{time.toFixed(1)}s of {total}s</span>
       </div>
       <input type="range" aria-label="Time" min="0" max={total} step="0.05" value={time} onChange={(e) => { setPlaying(false); setTime(+e.target.value); }} />
-      {DEMO_FILM.cast.map((c) => <div key={c.id}><small>{c.name}</small>
+      {film.cast.map((c) => <div key={c.id}><small>{c.name}</small>
         <div className="track">{events.filter((e) => e.who === c.id && e.dur).map((e, i) => <button key={i} title={e.name || e.type}
           style={{ left: `${(e.at / total) * 100}%`, width: `${(e.dur / total) * 100}%` }} onClick={() => { setPlaying(false); setTime(e.at + e.dur / 2); }}>{e.name || e.type}</button>)}</div></div>)}
     </div>

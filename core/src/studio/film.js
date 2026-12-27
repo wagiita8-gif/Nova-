@@ -6,7 +6,7 @@ import { rigGroup, REST_ARM, THIGH, SHIN } from "./rig.js";
 export const FILM_VERSION = 1;
 export const WIDTH = 960, HEIGHT = 540, GROUND = 470, SIZE = 0.6;
 export const SETS = ["park"];
-export const EVENT_TYPES = ["enter", "walk", "exit", "look", "gesture", "expression"];
+export const EVENT_TYPES = ["enter", "walk", "exit", "look", "gesture", "expression", "say"];
 // [leftShoulder, leftElbow], [rightShoulder, rightElbow], lean, hop. "point" uses the arm on the target's side.
 export const GESTURES = {
   wave: { right: [125, 40], shake: 22 },
@@ -43,12 +43,13 @@ export function validateFilm(film) {
         if (!ids.has(e.who) || !scene.start?.[e.who]) throw bad(`Unknown character in scene: ${e.who}`);
         num(e.at, "Event time", 0, shot.seconds);
         const moves = ["enter", "walk", "exit"].includes(e.type);
-        if (moves || e.type === "gesture") num(e.dur, "Event duration", 0.2, shot.seconds - e.at + 1e-9);
+        if (moves || e.type === "gesture" || e.type === "say") num(e.dur, "Event duration", 0.2, shot.seconds - e.at + 1e-9);
         if (moves) {
           num(e.to, "Walk target", -500, WIDTH + 500);
           if (offset + e.at < (busyUntil[e.who] || 0)) throw bad(`${e.who} cannot take two walks at once.`);
           busyUntil[e.who] = offset + e.at + e.dur;
         }
+        if (e.type === "say" && (typeof e.text !== "string" || !e.text || e.text.length > 90)) throw bad("Dialogue must be 1 to 90 characters.");
         if (e.type === "gesture" && !GESTURES[e.name]) throw bad(`Unknown gesture: ${e.name}`);
         if (e.type === "expression" && !EXPRESSIONS.includes(e.value)) throw bad(`Unknown expression: ${e.value}`);
         if (e.type === "look" && e.target !== "camera" && !ids.has(e.target)) throw bad(`Unknown look target: ${e.target}`);
@@ -126,7 +127,9 @@ export function stateAt(scene, id, t) {
     hop = (def.hop || 0) * Math.abs(Math.sin(Math.PI * Math.min(1, (t - g.at) / 0.6)));
   }
   const blink = (t + id.charCodeAt(0) * 0.37) % 3.1 < 0.14;
-  return { x: move.x, walking: w, facing: move.facing, expression, look, lean, hop, left, right, legs, blink };
+  const line = mine.find((e) => e.type === "say" && t >= e.at && t < e.at + e.dur);
+  const talking = line && Math.floor((t - line.at) * 7) % 2 === 0;
+  return { x: move.x, walking: w, facing: move.facing, line: line?.text, expression: talking ? "surprised" : expression, look, lean, hop, left, right, legs, blink };
 }
 
 function park() {
@@ -150,5 +153,8 @@ export function frame(film, time) {
     const s = stateAt(scene, c.id, t), feet = 345 + THIGH + SHIN + 14;
     return `<g data-who="${c.id.replace(/[^\w-]/g, "")}"><ellipse cx="${s.x.toFixed(2)}" cy="${GROUND + 6}" rx="${(72 - s.hop * 0.6).toFixed(2)}" ry="10" fill="#000" opacity=".18"/><g transform="translate(${(s.x - 200 * SIZE).toFixed(2)} ${(GROUND - feet * SIZE).toFixed(2)}) scale(${SIZE})">${rigGroup(c.appearance, s)}</g></g>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"><g transform="translate(${WIDTH / 2} ${HEIGHT / 2}) scale(${cam.zoom}) translate(${-cam.x} ${-cam.y})">${park()}${people}</g></svg>`;
+  const esc = (v) => String(v).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  const captions = film.cast.filter((c) => scene.start[c.id]).map((c) => ({ c, line: stateAt(scene, c.id, t).line })).filter((x) => x.line)
+    .map(({ c, line }, n) => `<text x="${WIDTH / 2}" y="${HEIGHT - 16 - n * 26}" text-anchor="middle" font-size="20" font-family="sans-serif" fill="#fff" stroke="#000" stroke-width="4" paint-order="stroke">${esc(c.name || c.id)}: ${esc(line)}</text>`).join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"><g transform="translate(${WIDTH / 2} ${HEIGHT / 2}) scale(${cam.zoom}) translate(${-cam.x} ${-cam.y})">${park()}${people}</g>${captions}</svg>`;
 }

@@ -13,6 +13,8 @@ import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/w
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
+import { memoryCommand, memoryContext } from "./memory.js";
+import { directFilm } from "./studio/director.js";
 import { query as dbQuery, load as kvLoad, save as kvSave } from "./store.js";
 import { saveMedia as saveMediaForStudio, reserveDailyImage } from "./media.js";
 import { createLibrary } from "./studio/library.js";
@@ -231,6 +233,12 @@ app.post("/api/schedule/jobs/:id/retry", route(async (req, res) => {
   res.json(updated.rows[0]);
 }));
 
+app.post("/api/animation/direct", aiLimit, route(async (req, res) => {
+  const prompt = String(req.body.prompt || "").trim().slice(0, 2000);
+  if (!prompt) return res.status(400).json({ error: "Describe the story first." });
+  res.json(await directFilm(prompt));
+}));
+
 // Persistent NOVA conversations and imported external histories.
 app.get("/api/conversations", route(async (req, res) => res.json(await listConversations({ platform: req.query.platform, kind: req.query.kind, search: req.query.search, limit: req.query.limit }))));
 app.post("/api/conversations", route(async (req, res) => {
@@ -273,9 +281,9 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
   if (conversation && conversation.kind !== "assistant") return res.status(400).json({ error: "Chat can only continue NOVA assistant conversations. Start a new chat instead." });
   if (!conversation) conversation = await createConversation({ kind: "assistant", platform: "nova", title: message.slice(0, 70) || "NOVA chat" });
   await addMessage(conversation.id, { role: "user", sender: "you", content: message });
-  let reply = null;
+  let reply = await memoryCommand(message);
   // Small, explicit tool layer: these commands execute NOVA's own reversible controls or read-only queries.
-  if (/^(pause|stop) (all )?(publishing|posting)$/i.test(message)) {
+  if (reply) {} else if (/^(pause|stop) (all )?(publishing|posting)$/i.test(message)) {
     await setState({ paused: true });
     await logEvent("chat_tool_pause_publishing", { conversationId: conversation.id });
     reply = "Publishing is paused. Scheduled jobs will remain queued.";
@@ -311,7 +319,7 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
     const queueItems = await queue.all();
     const platformSummary = [...Object.entries(platforms).map(([name, adapter]) => `${name}:${adapter.enabled() ? "connected" : "unavailable"}`), `whatsapp-business:${whatsappEnabled() ? "connected" : "unavailable"}`].join(", ");
     const contextualSystem = `You are NOVA, an AI assistant and communication manager. Be clear about what you can and cannot access. You may only claim to have performed an action when a connected tool confirms success. You cannot access private conversations in ChatGPT, Claude, Meta AI or social apps unless they are explicitly imported or connected through an authorized integration. Current NOVA state: publishing ${state.paused ? "PAUSED" : "ACTIVE"}; auto-approval ${state.autoApprove ? "ON" : "OFF"}; queue contains ${queueItems.length} items; platform availability: ${platformSummary}. You can execute these exact commands when the user asks: “pause publishing”, “resume publishing”, “show my queue”, “show my platforms”, or “create a post about [topic]”. For other write actions, explain that they are not yet available in chat.`;
-    reply = await chatWithHistory(history, { provider: req.body.provider, system: contextualSystem });
+    reply = await chatWithHistory(history, { provider: req.body.provider, system: contextualSystem + await memoryContext() });
   }
   await addMessage(conversation.id, { role: "assistant", sender: "NOVA", content: reply });
   await logEvent("assistant_replied", { conversationId: conversation.id, provider: req.body.provider || process.env.AI_PROVIDER || "gemini" });
