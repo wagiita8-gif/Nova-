@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer, EditPost } from "./Composer.jsx";
 import { Invite } from "./Login.jsx";
 import { Studio } from "./Studio.jsx";
@@ -67,6 +67,7 @@ export default function App() {
   const [managerBusy, setManagerBusy] = useState(false);
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
+  const voiceRecognition = useRef(null);
 
   const loadManager = async () => {
     try {
@@ -91,6 +92,7 @@ export default function App() {
   };
 
   useEffect(() => { refresh(); const t = setInterval(refresh, 10000); return () => clearInterval(t); }, []);
+  useEffect(() => () => { voiceRecognition.current?.stop?.(); if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }, []);
   useEffect(() => { if (tab === "tasks") loadManager(); }, [tab]);
   useEffect(() => {
     if (!selectedConversation) { setMessages([]); return; }
@@ -243,9 +245,11 @@ export default function App() {
       setChat((c) => [...c, { from: "nova", text: r.reply }]);
       if (voiceEnabled && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(r.reply));
+        const utterance = new SpeechSynthesisUtterance(r.reply);
+        utterance.lang = "en-KE"; utterance.rate = 1;
+        window.speechSynthesis.speak(utterance);
       }
-      refresh();
+      refresh(); loadManager();
     } catch (e) { setNotice(e.message); }
   };
 
@@ -284,18 +288,21 @@ export default function App() {
   };
 
   const startVoiceInput = () => {
+    if (voiceRecognition.current) { voiceRecognition.current.stop(); voiceRecognition.current = null; setVoiceListening(false); return; }
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) { setNotice("Voice input is not supported in this browser. Try Chrome on Android."); return; }
     const recognition = new Recognition();
-    recognition.lang = "en-KE"; recognition.interimResults = false; recognition.maxAlternatives = 1;
-    recognition.onstart = () => setVoiceListening(true);
-    recognition.onend = () => setVoiceListening(false);
-    recognition.onerror = (event) => { setVoiceListening(false); setNotice(`Microphone: ${event.error}`); };
+    voiceRecognition.current = recognition;
+    recognition.lang = "en-KE"; recognition.interimResults = true; recognition.continuous = false; recognition.maxAlternatives = 1;
+    recognition.onstart = () => { setVoiceListening(true); setNotice("Listening… speak naturally. Tap the microphone again to stop."); };
+    recognition.onend = () => { setVoiceListening(false); if (voiceRecognition.current === recognition) voiceRecognition.current = null; };
+    recognition.onerror = (event) => { setVoiceListening(false); voiceRecognition.current = null; setNotice(event.error === "not-allowed" ? "Microphone access was blocked. Allow microphone permission for NOVA in your browser settings." : `Microphone: ${event.error}`); };
     recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || "";
-      if (transcript) { setMsg(transcript); setNotice("Voice captured. Review the words, then tap Send."); }
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i++) transcript += event.results[i][0]?.transcript || "";
+      if (transcript.trim()) setMsg(transcript.trim());
     };
-    recognition.start();
+    try { recognition.start(); } catch (e) { voiceRecognition.current = null; setVoiceListening(false); setNotice(e.message || "Could not start microphone."); }
   };
 
   const attachImage = async (item, file) => {
@@ -473,8 +480,8 @@ export default function App() {
           </select>
         </label>
         {chat.map((c, i) => <div key={i} className={`bubble ${c.from}`}>{c.text}</div>)}
-        <div className="row"><input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message NOVA…" /><button onClick={startVoiceInput} title="Tap to speak">{voiceListening ? "Listening…" : "🎙️"}</button><button onClick={send}>Send</button></div>
-        <label className="row"><input type="checkbox" checked={voiceEnabled} onChange={(e) => setVoiceEnabled(e.target.checked)} /> Speak NOVA's replies aloud</label>
+        <div className="row"><input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message NOVA…" /><button onClick={startVoiceInput} title={voiceListening ? "Stop listening" : "Tap to speak"}>{voiceListening ? "Stop mic" : "🎙️"}</button><button onClick={send}>Send</button>{voiceEnabled && <button onClick={() => window.speechSynthesis?.cancel()}>Stop speaking</button>}</div>
+        <label className="row"><input type="checkbox" checked={voiceEnabled} onChange={(e) => { setVoiceEnabled(e.target.checked); if (!e.target.checked) window.speechSynthesis?.cancel(); }} /> Speak NOVA's replies aloud</label>
       </section>}
 
       {tab === "inbox" && <section className="two-col">

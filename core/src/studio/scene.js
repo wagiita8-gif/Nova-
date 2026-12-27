@@ -122,9 +122,31 @@ export async function encode({ ffmpeg, doc, images, narrations, out, rasterize, 
   await done;
 }
 
+export const SCENE_PROJECTS_TABLE = "nova_scene_projects";
+
 export function createProjects({ db, library, videos, rasterize, userImages, narration }) {
   let ready;
-  const ensure = () => (ready ||= db.query("create table if not exists nova_projects (id text primary key, title text not null, doc jsonb not null, updated_at timestamptz not null default now()); alter table nova_projects add column if not exists owner_id text not null default 'owner'").catch((e) => { ready = null; throw e; }));
+  const ensure = () => (ready ||= (async () => {
+    // Personal-manager projects use nova_projects with a numeric ID and status fields.
+    // Scene documents have a different schema and must never share that table.
+    await db.query(`create table if not exists ${SCENE_PROJECTS_TABLE} (
+      id text primary key, title text not null, doc jsonb not null,
+      owner_id text not null default 'owner', updated_at timestamptz not null default now()
+    )`);
+    // Preserve scene projects created by older builds, but only when the legacy table
+    // actually contains a JSON doc column. This is safe if nova_projects is now the
+    // personal-manager table (which intentionally has no doc column).
+    const legacy = await db.query(`select exists (
+      select 1 from information_schema.columns
+      where table_schema=current_schema() and table_name='nova_projects' and column_name='doc'
+    ) as has_legacy_scene_docs`);
+    if (legacy.rows?.[0]?.has_legacy_scene_docs) {
+      await db.query(`insert into ${SCENE_PROJECTS_TABLE}(id,title,doc,owner_id,updated_at)
+        select id::text,title,doc,coalesce(owner_id,'owner'),coalesce(updated_at,now())
+        from nova_projects where doc is not null
+        on conflict(id) do nothing`);
+    }
+  })().catch((e) => { ready = null; throw e; }));
   // The owner draws from the approved library; a member only ever from their own uploads.
   const loadImage = async (id, uid) => {
     if (uid !== "owner") {
@@ -149,18 +171,18 @@ export function createProjects({ db, library, videos, rasterize, userImages, nar
   };
   const get = async (id, uid = "owner") => {
     await ensure();
-    const r = await db.query("select id,title,doc from nova_projects where id=$1 and owner_id=$2", [String(id), uid]);
+    const r = await db.query("select id,title,doc from nova_scene_projects where id=$1 and owner_id=$2", [String(id), uid]);
     if (!r.rows[0]) throw bad("Project not found", 404);
     return r.rows[0];
   };
   return {
     get,
-    async list(uid = "owner") { await ensure(); return (await db.query("select id,title from nova_projects where owner_id=$1 order by updated_at desc limit 30", [uid])).rows; },
+    async list(uid = "owner") { await ensure(); return (await db.query("select id,title from nova_scene_projects where owner_id=$1 order by updated_at desc limit 30", [uid])).rows; },
     async save({ id, title, doc }, uid = "owner") {
       await ensure();
       const key = id ? (await get(id, uid)).id : randomUUID();
       const clean = cleanDoc(doc), name = String(title || "Untitled").slice(0, 160);
-      await db.query("insert into nova_projects(id,title,doc,owner_id) values($1,$2,$3::jsonb,$4) on conflict(id) do update set title=$2, doc=$3::jsonb, updated_at=now()", [key, name, JSON.stringify(clean), uid]);
+      await db.query("insert into nova_scene_projects(id,title,doc,owner_id) values($1,$2,$3::jsonb,$4) on conflict(id) do update set title=$2, doc=$3::jsonb, updated_at=now() where nova_scene_projects.owner_id=$4", [key, name, JSON.stringify(clean), uid]);
       return { id: key, title: name, doc: clean };
     },
     async preview({ doc, t }, uid = "owner") {

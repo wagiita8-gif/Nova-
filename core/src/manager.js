@@ -12,6 +12,31 @@ export function createManager({ query = defaultQuery } = {}) {
   function ensureManagerSchema() {
     if (!schemaReady) {
       schemaReady = (async () => {
+        // Older scene-editor builds used nova_projects for JSON documents.
+        // Move those rows to the scene table before creating the manager's numeric-ID table.
+        const legacy = await query(`select exists (
+          select 1 from information_schema.columns
+          where table_schema=current_schema() and table_name='nova_projects' and column_name='doc'
+        ) as has_legacy_scene_docs`);
+        if (legacy.rows?.[0]?.has_legacy_scene_docs) {
+          await query(`create table if not exists nova_scene_projects (
+            id text primary key, title text not null, doc jsonb not null,
+            owner_id text not null default 'owner', updated_at timestamptz not null default now()
+          )`);
+          await query(`insert into nova_scene_projects(id,title,doc,owner_id,updated_at)
+            select id::text,title,doc,coalesce(owner_id,'owner'),coalesce(updated_at,now())
+            from nova_projects where doc is not null on conflict(id) do nothing`);
+          const archived = await query(`select exists (select 1 from information_schema.tables
+            where table_schema=current_schema() and table_name='nova_projects_legacy_scene') as archived`);
+          if (!archived.rows?.[0]?.archived) {
+            await query("alter table nova_projects rename to nova_projects_legacy_scene");
+          } else {
+            const backup = await query(`select exists (select 1 from information_schema.tables
+              where table_schema=current_schema() and table_name='nova_projects_legacy_scene_backup') as archived`);
+            if (!backup.rows?.[0]?.archived) await query("alter table nova_projects rename to nova_projects_legacy_scene_backup");
+            else throw new Error("Legacy NOVA scene-project table needs manual migration before manager setup.");
+          }
+        }
         await query(`create table if not exists nova_projects (
           id bigserial primary key, owner_id text not null default 'owner',
           title text not null, description text not null default '',

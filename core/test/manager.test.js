@@ -6,7 +6,8 @@ function fakeDb() {
   const projects = [], tasks = [];
   let nextProject = 1, nextTask = 1;
   const query = async (sql, values = []) => {
-    if (sql.startsWith("create table") || sql.startsWith("create index")) return { rows: [], rowCount: 0 };
+    if (sql.startsWith("select exists")) return { rows: [{ has_legacy_scene_docs: false, archived: false }], rowCount: 1 };
+    if (sql.startsWith("create table") || sql.startsWith("create index") || sql.startsWith("alter table")) return { rows: [], rowCount: 0 };
     if (sql.startsWith("insert into nova_projects")) {
       const row = { id: nextProject++, owner_id: values[0], title: values[1], description: values[2], status: "active" };
       projects.push(row); return { rows: [row], rowCount: 1 };
@@ -82,4 +83,20 @@ test("manager updates task status and clears due dates", async () => {
   const updated = await manager.updateTask(task.id, { status: "done", dueAt: null }, "owner-a");
   assert.equal(updated.status, "done");
   assert.equal(updated.due_at, null);
+});
+
+test("manager migrates legacy scene-project table before creating its own project schema", async () => {
+  const calls = [];
+  const manager = createManager({ query: async (sql) => {
+    calls.push(String(sql));
+    if (String(sql).includes("information_schema.columns")) return { rows: [{ has_legacy_scene_docs: true }], rowCount: 1 };
+    if (String(sql).includes("information_schema.tables")) return { rows: [{ archived: false }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  } });
+  await manager.ensureManagerSchema();
+  const renameAt = calls.findIndex((sql) => sql.includes("alter table nova_projects rename to nova_projects_legacy_scene"));
+  const managerTableAt = calls.findIndex((sql) => sql.includes("create table if not exists nova_projects"));
+  assert.ok(renameAt > -1, "legacy scene table is archived");
+  assert.ok(managerTableAt > renameAt, "manager table is created after the legacy table is moved");
+  assert.ok(calls.some((sql) => sql.includes("insert into nova_scene_projects")), "legacy scene projects are preserved");
 });

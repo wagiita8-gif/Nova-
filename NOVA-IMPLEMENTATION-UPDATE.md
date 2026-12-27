@@ -9,9 +9,8 @@ This update connects existing code paths and adds the first persistent manager a
 - `POST /api/animation/films/:id/render` queues the existing SVG frame engine through Sharp and FFmpeg.
 - The dashboard now saves and reopens films, lets the user add/edit/remove dialogue, gestures, expressions and walks on a scene/shot timeline, renders, polls the video job, previews the MP4 and exposes a download link.
 - MP4 export requires the existing FFmpeg self-test to be verified in Studio > Overview.
-- The animation is currently silent. Dialogue appears as on-screen captions; voice acting, lip-sync, sound effects and music are not implemented in this film renderer.
 - The rig supports fruit and stylised human characters in a park set; the film validator rejects unsupported silhouettes and sets.
-- When dialogue exists, MP4 export can generate distinct Gemini's 30 supported prebuilt character voices through the existing Gemini TTS service, align them to the scene timeline and mix them into the MP4. Mouth movement is a simple timed flap, not phoneme-level lip-sync.
+- When dialogue exists, MP4 export can generate distinct Gemini prebuilt character voices, align them to the scene timeline and mix them into the MP4. The follow-up v0.7.3 pass now derives a 30 Hz mouth-opening envelope from each character's actual generated PCM voice and drives the character jaw from that envelope. This is audio-energy lip-sync (open/close timing), not phoneme/viseme-accurate mouth shapes. Captions remain synchronized to the active dialogue event and wrap across lines.
 - Music beds and sound effects are not yet part of this animation renderer.
 
 ## Personal manager
@@ -50,3 +49,19 @@ This update connects existing code paths and adds the first persistent manager a
 - Added focused manager tests for project/task persistence, owner isolation, invalid input, status updates, due-date clearing and chat context.
 - Validation in this working environment: all core JavaScript syntax checks passed; dashboard JSX parsing passed; 40 focused tests passed (manager, animation film engine/export handoff, director, guardrails and video renderer).
 - Full test suite remains blocked by unavailable dependencies in this environment (`express` and `sharp` could not be installed before the install timeout). The Android companion has not been compiled here, and live Neon/Render/Gemini calls have not been tested.
+
+
+## v0.7.2 integration follow-up (27 Dec 2026)
+
+The scene editor and personal manager previously shared `nova_projects` despite requiring incompatible schemas. Scene documents now use `nova_scene_projects`; manager setup migrates legacy scene documents before initializing its own project table. The studio now presents AI scene building and the editable character director as two workflows inside one Animation Studio area. NOVA chat adds a saved-task-based daily plan (Africa/Nairobi) and accepts additional explicit task/project commands. Tap-to-talk now supports interim transcript updates, a stop control, clearer permission feedback, and cancellable spoken responses. Browser speech APIs remain optional and do not provide always-on wake-word detection.
+
+The chat tool layer now also accepts explicit “create an animation/video about …” requests. It calls the configured planner, stores the editable scene project under the authenticated owner, and returns the exact next steps; it does not claim visuals, narration, or an MP4 exist until those separate operations succeed.
+
+
+## v0.7.3 lip-sync follow-up (27 Dec 2026)
+- Generated character voice PCM is converted into a 30 Hz RMS energy envelope, with silence gating and normalized mouth aperture.
+- The MP4 frame renderer samples the correct character's voice envelope at each frame and drives that character's mouth opening; other characters do not react to the speaker's audio.
+- Dialogue captions remain visible for the matching dialogue event, now with a dark readable backing and automatic line wrapping.
+- Live preview uses a clearly identified approximate timing guide because the final generated voice waveform is only available during export.
+- This is audio-energy-driven mouth movement, not phoneme/viseme alignment. Exact consonant/vowel mouth shapes and word-level caption highlighting remain future work.
+- Added tests for silence/loudness envelope extraction, mouth aperture bounds, speaker-specific audio-driven frames, and captions during quiet portions of speech.

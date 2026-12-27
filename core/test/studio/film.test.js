@@ -79,3 +79,34 @@ test("the dashboard engine matches core (run npm run sync-engine)", () => {
     assert.equal(read("../../../dashboard/src/engine/"), read("../../src/studio/"), f);
   }
 });
+
+
+test("dialogue mouth opens from the supplied voice waveform instead of expression toggles", () => {
+  const film = structuredClone(DEMO_FILM);
+  film.scenes[0].shots[0].events.push({ who: "leo", type: "say", at: 1, dur: 2, text: "Hello there" });
+  const closed = frame(film, 1.05, { audioClips: [{ who: "leo", at: 1, envelope: [0, 0, 0] }] });
+  const open = frame(film, 1.05, { audioClips: [{ who: "leo", at: 1, envelope: [1, 1, 1] }] });
+  assert.notEqual(closed, open);
+  assert.match(open, /fill="#7a1f2b"/);
+  assert.match(open, /Leo Lemon: Hello there/);
+  assert.match(closed, /Leo Lemon: Hello there/); // captions remain visible even during a quiet phoneme
+});
+
+test("speaking state exposes a bounded mouth aperture", () => {
+  const talking = structuredClone(DEMO_FILM.scenes[0]);
+  talking.shots[0].events.push({ who: "leo", type: "say", at: 1, dur: 2, text: "Hello" });
+  assert.equal(stateAt(talking, "leo", 1.2, 0).mouthOpen, 0);
+  assert.equal(stateAt(talking, "leo", 1.2, 1).mouthOpen, 1);
+  assert.ok(stateAt(talking, "leo", 1.2, 0.4).mouthOpen > 0);
+  assert.equal(stateAt(talking, "leo", 3.1, 1).mouthOpen, 0);
+});
+
+
+test("a finished voice clip does not fall back to fake preview mouth movement", () => {
+  const film = structuredClone(DEMO_FILM);
+  film.scenes[0].shots[0].events.push({ who: "leo", type: "say", at: 1, dur: 2, text: "A long line" });
+  const shortTrack = [{ who: "leo", at: 1, envelope: [1, 1, 1] }];
+  const afterVoice = frame(film, 1.2, { audioClips: shortTrack });
+  const silentTrack = frame(film, 1.2, { audioClips: [{ who: "leo", at: 1, envelope: [0, 0, 0] }] });
+  assert.equal(afterVoice, silentTrack);
+});

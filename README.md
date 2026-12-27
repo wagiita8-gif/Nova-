@@ -166,3 +166,18 @@ See `COMPOSER.md` for the multi-platform composer (independent content, media an
 ## Studio
 
 See `STUDIO.md` for the creative studio (characters, series, graphics, AI images, library, basic video composer and FFmpeg self-test).
+
+## v0.7.2 integration notes
+
+- Studio now groups the AI scene builder and character director under **Animation Studio**. The scene builder plans editable scenes, generates visuals and narration when configured, supports manual layer edits, and renders MP4 through the existing FFmpeg pipeline.
+- NOVA chat supports saved-task daily planning in `Africa/Nairobi`, explicit task/project commands, and prompt-based creation of a saved editable animation plan (`create an animation about ...`). A chat-created plan is not an MP4: visuals/narration and rendering remain explicit steps in the Studio.
+- Scene documents are stored separately in `nova_scene_projects`; manager projects remain in `nova_projects`. Legacy scene documents are migrated before manager schema creation.
+- Dashboard chat has browser tap-to-talk and optional spoken replies. The Android companion already supports native tap-to-talk and Android text-to-speech. Neither implementation uses an always-on wake phrase.
+
+## v0.7.3 dialogue lip-sync and captions
+
+- Character dialogue is mixed into exported MP4s using each character's selected Gemini voice.
+- The exported animation now analyzes each generated voice clip into a 30 Hz audio-energy envelope and uses it to animate that speaker's mouth opening and closing.
+- Captions stay on screen for the matching dialogue event, use a readable dark background, and wrap long dialogue across lines.
+- The live editor preview uses an approximate motion guide; the final MP4 uses the generated voice waveform.
+- This is audio-energy-driven lip movement, not phoneme/viseme-perfect lip-sync. Word-by-word caption highlighting is not included yet.

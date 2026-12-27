@@ -1,12 +1,31 @@
-// Saved animation films and their MP4 export (no voices or sound yet).
+// Saved animation films, Gemini character voices, waveform-driven mouth motion and captioned MP4 export.
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { validateFilm, filmDuration, frame } from "./film.js";
 
-const FPS = 12, MAX_SECONDS = 90;
+const FPS = 12, MAX_SECONDS = 90, LIP_SYNC_RATE = 30;
 const bad = (m, statusCode = 400) => Object.assign(new Error(m), { statusCode });
+
+/** Convert generated 16-bit PCM speech into a lightweight 30 Hz mouth-opening envelope. */
+export function buildLipSyncEnvelope(pcm, rate) {
+  if (!Buffer.isBuffer(pcm) || pcm.length < 2 || pcm.length % 2 || !Number.isInteger(rate) || rate < 8000 || rate > 96000) {
+    throw bad("Voice audio was empty or had an unsupported sample rate.", 502);
+  }
+  const samples = pcm.length / 2, windowSize = Math.max(1, Math.round(rate / LIP_SYNC_RATE));
+  const envelope = [];
+  for (let start = 0; start < samples; start += windowSize) {
+    const end = Math.min(samples, start + windowSize);
+    let sum = 0;
+    for (let i = start; i < end; i++) { const value = pcm.readInt16LE(i * 2); sum += value * value; }
+    const rms = Math.sqrt(sum / Math.max(1, end - start));
+    // Gate silence, then expand normal speech energy into a clear but not exaggerated jaw opening.
+    const normalized = Math.max(0, Math.min(1, (rms - 220) / 3300));
+    envelope.push(Math.pow(normalized, 0.72));
+  }
+  return envelope;
+}
 
 function wavFromPcm(pcm, rate) {
   if (!Buffer.isBuffer(pcm) || pcm.length < 2 || pcm.length % 2 || !Number.isInteger(rate) || rate < 8000 || rate > 96000) {
@@ -43,7 +62,7 @@ export async function encodeFilm({ ffmpeg, film, out, rasterize, audioClips = []
   try {
     const frames = Math.round(seconds * FPS);
     for (let f = 0; f < frames; f++) {
-      const png = await rasterize(frame(film, f / FPS));
+      const png = await rasterize(frame(film, f / FPS, { audioClips }));
       if (!child.stdin.write(png)) await Promise.race([new Promise((r) => child.stdin.once("drain", r)), done]);
       onProgress(Math.round((f / frames) * 90));
     }
@@ -122,7 +141,9 @@ export function createFilms({ db, videos, rasterize, narrate, audio }) {
               }
               const clip = await audio(generated.audioId, ownerId);
               if (!clip) throw bad(`Generated voice audio for ${cast?.name || event.who} could not be retrieved.`, 502);
-              audioClips.push({ at: sceneOffset + shotOffset + event.at, rate: clip.rate, pcm: clip.pcm });
+              const maxSamples = Math.floor(Math.max(0.2, event.dur) * clip.rate);
+              const pcm = clip.pcm.subarray(0, Math.min(clip.pcm.length, maxSamples * 2));
+              audioClips.push({ who: event.who, at: sceneOffset + shotOffset + event.at, rate: clip.rate, pcm, envelope: buildLipSyncEnvelope(pcm, clip.rate) });
             }
             shotOffset += shot.seconds;
           }

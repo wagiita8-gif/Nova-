@@ -234,19 +234,25 @@ function Series({ call, setNotice, onOpenScenes }) {
 /* ---------------- Studio shell ---------------- */
 export function Studio({ call, setNotice }) {
   const [part, setPart] = useState("overview");
+  const [animationMode, setAnimationMode] = useState("scenes");
   const [caps, setCaps] = useState(null);
   useEffect(() => { call("/api/studio/capabilities").then(setCaps).catch(() => {}); }, [part]);
   return (
     <div className="studio">
       <h2>Studio</h2>
-      <div className="row">{[["overview", "Overview"], ["create", "Create"], ["library", "Library"], ["series", "Series"], ["videos", "Videos"], ["scenes", "Scenes"], ["animation", "Animation"]].map(([k, label]) => <button key={k} className={part === k ? "on" : ""} onClick={() => setPart(k)}>{label}</button>)}</div>
+      <div className="row">{[["overview", "Overview"], ["create", "Create"], ["library", "Library"], ["series", "Series"], ["videos", "Videos"], ["animation", "Animation Studio"]].map(([k, label]) => <button key={k} className={part === k ? "on" : ""} onClick={() => setPart(k)}>{label}</button>)}</div>
       {part === "overview" && <Overview call={call} setNotice={setNotice} />}
       {part === "create" && <Create call={call} setNotice={setNotice} caps={caps} />}
       {part === "library" && <Library call={call} setNotice={setNotice} />}
-      {part === "scenes" && <Projects call={call} setNotice={setNotice} />}
-      {part === "animation" && <Animation />}
+      {part === "animation" && <div className="animation-workspace">
+        <div className="row" role="tablist" aria-label="Animation workflow">
+          <button className={animationMode === "scenes" ? "on" : ""} onClick={() => setAnimationMode("scenes")}>AI scene builder</button>
+          <button className={animationMode === "director" ? "on" : ""} onClick={() => setAnimationMode("director")}>Character director</button>
+        </div>
+        {animationMode === "scenes" ? <Projects call={call} setNotice={setNotice} /> : <Animation />}
+      </div>}
       {part === "videos" && <Videos call={call} setNotice={setNotice} />}
-      {part === "series" && <Series call={call} setNotice={setNotice} onOpenScenes={() => setPart("scenes")} />}
+      {part === "series" && <Series call={call} setNotice={setNotice} onOpenScenes={() => { setPart("animation"); setAnimationMode("scenes"); }} />}
     </div>
   );
 }

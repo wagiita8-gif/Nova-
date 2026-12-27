@@ -16,7 +16,7 @@ export function legDrop(legs) {
 export function rigGroup(appearance, pose = {}) {
   const a = validateAppearance(appearance);
   if (!["fruit", "person"].includes(a.kind)) throw new Error("Only fruit and person characters have an animation rig so far.");
-  const { expression = "neutral", blink = false, look = 0, lean = 0, hop = 0, facing = 1, left = REST_ARM, right = REST_ARM, legs = [[0, 0], [0, 0]] } = pose;
+  const { expression = "neutral", blink = false, look = 0, mouthOpen = 0, lean = 0, hop = 0, facing = 1, left = REST_ARM, right = REST_ARM, legs = [[0, 0], [0, 0]] } = pose;
   const [l, rt] = a.kind === "fruit" ? SIDES[a.fruit].map((x) => x * 0.78 + 44) : [132, 268];
   const limbColor = a.kind === "person" ? a.skin : a.ink;
   const shoeColor = a.kind === "person" ? a.ink : a.accent;
@@ -27,7 +27,7 @@ export function rigGroup(appearance, pose = {}) {
   const hand = `<circle cy="${FORE}" r="17" fill="${a.kind === "person" ? a.skin : "#fff"}" stroke="${a.ink}" stroke-width="5"/>`;
   const arm = (x, side, [s, e]) => limb(x, SHOULDER_Y, -side * s, -side * e, UPPER, FORE, hand);
   const drop = legDrop(legs) - hop;
-  const body = a.kind === "fruit" ? fruitBody(a, expression, { blink, look }) : personBody(a, expression, { blink, look });
+  const body = a.kind === "fruit" ? fruitBody(a, expression, { blink, look, mouthOpen }) : personBody(a, expression, { blink, look, mouthOpen });
   return `<g transform="translate(0 ${r(drop)})">` +
     legs.map(([hip, knee], i) => limb(i ? 228 : 172, HIP_Y, hip, knee, THIGH, SHIN, shoe)).join("") +
     `<g transform="rotate(${r(lean)} 200 ${HIP_Y})">${body}${arm(l + 16, -1, left)}${arm(rt - 16, 1, right)}</g></g>`;

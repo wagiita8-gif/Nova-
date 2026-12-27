@@ -184,7 +184,7 @@ export function Animation() {
       </div>
       <span>{status}</span>
       <h3>{film.title}</h3>
-      <small>Cartoon fruit and person characters in a park. Dialogue can use Gemini character voices; mouth movement is a timed animation, not phoneme-level lip-sync.</small>
+      <small>Dialogue is generated with Gemini character voices. In exported videos, mouth opening follows the generated voice waveform; captions follow each active dialogue line. The live preview uses an approximate mouth-motion guide.</small>
       <div className="film" dangerouslySetInnerHTML={{ __html: frame(film, time) }} />
       <div className="row">
         <button className="go" onClick={() => { if (time >= total) setTime(0); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</button>

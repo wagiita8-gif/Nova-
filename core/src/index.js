@@ -331,11 +331,29 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
   } else {
     const showTasks = /^(show|list) (my )?tasks$/i.test(message);
     const showProjects = /^(show|list) (my )?projects$/i.test(message);
-    const addTask = message.match(/^(?:add|create) task\s*:\s*(.+)$/i) || message.match(/^remind me to\s+(.+)$/i);
-    const addProject = message.match(/^(?:create|start) project\s*:\s*(.+)$/i);
-    const completeTask = message.match(/^(?:complete|finish|done) task #?(\d+)$/i);
+    const todayPlan = /^(what should i work on today|what's on my plate today|show my plan for today|plan my day)$/i.test(message);
+    const animateMatch = message.match(/^(?:please\s+)?(?:create|make|plan)(?: me)? (?:an? )?(?:animation|animated video|video) (?:about|on|for)\s+(.+)$/i);
+    const addTask = message.match(/^(?:add|create|make)(?: a)? task\s*:\s*(.+)$/i)
+      || message.match(/^(?:add|create|make)(?: a)? task\s+(?:called|named)\s+(.+)$/i)
+      || message.match(/^remind me to\s+(.+)$/i)
+      || message.match(/^i need to remember to\s+(.+)$/i);
+    const addProject = message.match(/^(?:create|start|track)(?: a)? project\s*:\s*(.+)$/i)
+      || message.match(/^(?:create|start) (?:a )?project (?:called|named)\s+(.+)$/i);
+    const completeTask = message.match(/^(?:complete|finish|done|mark complete) task #?(\d+)$/i);
     const startTask = message.match(/^(?:start|begin) task #?(\d+)$/i);
-    if (showTasks) {
+    if (animateMatch) {
+      const plan = await studioCreator.plan({ topic: animateMatch[1], seconds: 30, style: "cinematic 3D animation" });
+      const project = await studioProjects.save({ title: plan.title, doc: { format: "9:16", style: "cinematic 3D animation", captions: true, music: "calm", musicVolume: 0.3, voice: "Kore", scenes: plan.scenes } }, req.userId);
+      await logEvent("chat_animation_project_created", { projectId: project.id, title: project.title, scenes: plan.scenes.length });
+      reply = `I created an editable animation plan: “${project.title}” (${plan.scenes.length} scenes, project ${project.id}). Open Studio → Animation Studio → AI scene builder, open the saved project, then choose “Make missing visuals + narration” and “Render video”. The plan is saved; visuals and voice have not been generated yet.`;
+    } else if (todayPlan) {
+      const rows = await listTasks({ ownerId: req.userId, limit: 100 });
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+      const dueToday = rows.filter((t) => t.due_at && new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(t.due_at)) === today);
+      const active = rows.filter((t) => t.status === "in_progress");
+      const selected = [...new Map([...dueToday, ...active, ...rows.filter((t) => t.priority === "high")].map((t) => [String(t.id), t])).values()].slice(0, 12);
+      reply = selected.length ? `Here is your plan for today (Nairobi time):\n${selected.map((t, i) => `${i + 1}. [${t.status}, ${t.priority}] ${t.title}${t.due_at ? ` — due ${new Date(t.due_at).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })}` : ""}`).join("\n")}\n\nI used your saved tasks; choose what matters most if priorities have changed.` : "Your task list is clear for today. Add anything you want me to track, or tell me which project you're working on.";
+    } else if (showTasks) {
       const rows = await listTasks({ ownerId: req.userId, limit: 50 });
       reply = rows.length ? rows.map((t) => `Task #${t.id} [${t.status}, ${t.priority}]: ${t.title}${t.due_at ? ` — due ${new Date(t.due_at).toLocaleString("en-KE", { timeZone: "Africa/Nairobi" })}` : ""}`).join("\n") : "You have no tasks saved yet.";
     } else if (showProjects) {
@@ -375,7 +393,7 @@ app.post("/api/chat", aiLimit, route(async (req, res) => {
     const state = await getState();
     const queueItems = await queue.all();
     const platformSummary = [...Object.entries(platforms).map(([name, adapter]) => `${name}:${adapter.enabled() ? "connected" : "unavailable"}`), `whatsapp-business:${whatsappEnabled() ? "connected" : "unavailable"}`].join(", ");
-    const contextualSystem = `You are NOVA, an AI assistant and communication manager. Be clear about what you can and cannot access. You may only claim to have performed an action when a connected tool confirms success. You cannot access private conversations in ChatGPT, Claude, Meta AI or social apps unless they are explicitly imported or connected through an authorized integration. Current NOVA state: publishing ${state.paused ? "PAUSED" : "ACTIVE"}; auto-approval ${state.autoApprove ? "ON" : "OFF"}; queue contains ${queueItems.length} items; platform availability: ${platformSummary}. You can execute these commands when asked: pause/resume publishing; show queue/platforms/tasks/projects; add task: [title]; remind me to [task]; create project: [title]; complete task #[id]; start task #[id]; create a post about [topic]. Never claim a task or project action succeeded unless the database operation completed.`;
+    const contextualSystem = `You are NOVA, an AI assistant and communication manager. Be clear about what you can and cannot access. You may only claim to have performed an action when a connected tool confirms success. You cannot access private conversations in ChatGPT, Claude, Meta AI or social apps unless they are explicitly imported or connected through an authorized integration. Current NOVA state: publishing ${state.paused ? "PAUSED" : "ACTIVE"}; auto-approval ${state.autoApprove ? "ON" : "OFF"}; queue contains ${queueItems.length} items; platform availability: ${platformSummary}. You can execute these commands when asked: pause/resume publishing; show queue/platforms/tasks/projects; answer what should I work on today from saved tasks; add task: [title] or remind me to [task]; create project: [title]; complete task #[id]; start task #[id]; create a post about [topic]. Never claim a task or project action succeeded unless the database operation completed.`;
     reply = await chatWithHistory(history, { provider: req.body.provider, system: contextualSystem + await memoryContext() + await managerContext(req.userId) });
   }
   await addMessage(conversation.id, { role: "assistant", sender: "NOVA", content: reply });

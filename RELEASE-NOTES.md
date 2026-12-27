@@ -68,3 +68,21 @@ See `README.md` for unsupported and credential-gated features. This is a consoli
 - Added manager data-layer injection and focused owner-isolation/validation tests.
 - Rejected invalid task status and project ID filters explicitly.
 - Focused validation: 40 tests passed; JS syntax and dashboard JSX parse passed. Full suite and Android build remain unverified because required packages/toolchain were unavailable in the build environment.
+
+
+## v0.7.2 integration follow-up
+
+- Separated scene-document storage into `nova_scene_projects`; personal-manager projects remain in `nova_projects`.
+- Added a guarded migration that preserves legacy scene documents before the manager schema is initialized.
+- Combined the scene-based AI builder and character director under one Animation Studio workspace, with clear workflow tabs.
+- Improved tap-to-talk: live interim transcript, stop-listening control, clearer microphone permission errors, and spoken replies can be stopped. Voice remains browser-dependent; it is not a background wake-word service.
+- NOVA chat can build a Nairobi-time daily work plan from saved tasks, accepts more natural task/project creation phrases, and can create a saved editable animation plan from an explicit prompt.
+- Added regression tests for table separation and legacy scene-project migration.
+
+
+## NOVA v0.7.3 — audio-driven character lip movement
+- Character voice PCM is analyzed into a 30 Hz loudness envelope. The speaking character's mouth opens and closes according to its actual generated audio during MP4 rendering.
+- Dialogue captions remain tied to the speaking event, have a readable dark backing, and wrap when lines are long.
+- The live preview uses an approximate mouth-motion guide; the exported MP4 uses the actual generated voice waveform.
+- Limitation: this is waveform/energy-driven lip movement, not phoneme- or viseme-accurate lip-sync. Word-level caption highlighting is not implemented.
+- Focused lip-sync and film tests: 16 passed.

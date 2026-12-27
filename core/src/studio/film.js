@@ -91,7 +91,7 @@ function positionAt(events, startX, t) {
 }
 
 /** Where one character is and what every joint is doing at time t of a scene. */
-export function stateAt(scene, id, t) {
+export function stateAt(scene, id, t, voiceLevel = null) {
   const all = sceneEvents(scene), mine = all.filter((e) => e.who === id), start = scene.start[id];
   const move = positionAt(mine, start.x, t);
   const latest = (type) => mine.filter((e) => e.type === type && e.at <= t).at(-1);
@@ -130,8 +130,11 @@ export function stateAt(scene, id, t) {
   }
   const blink = (t + id.charCodeAt(0) * 0.37) % 3.1 < 0.14;
   const line = mine.find((e) => e.type === "say" && t >= e.at && t < e.at + e.dur);
-  const talking = line && Math.floor((t - line.at) * 7) % 2 === 0;
-  return { x: move.x, walking: w, facing: move.facing, line: line?.text, expression: talking ? "surprised" : expression, look, lean, hop, left, right, legs, blink };
+  const talking = Boolean(line);
+  // The preview uses a readable fallback pulse. Final renders pass the real voice waveform level.
+  const previewPulse = talking ? (0.12 + 0.88 * Math.max(0, Math.sin((t - line.at) * 13.5))) : 0;
+  const mouthOpen = talking ? Math.max(0, Math.min(1, voiceLevel == null ? previewPulse : voiceLevel)) : 0;
+  return { x: move.x, walking: w, facing: move.facing, line: line?.text, expression, mouthOpen, look, lean, hop, left, right, legs, blink };
 }
 
 function park() {
@@ -142,9 +145,18 @@ function park() {
     `<rect x="-600" y="${GROUND - 55}" width="2200" height="400" fill="#6db65b"/><rect x="-600" y="${GROUND - 14}" width="2200" height="56" fill="#e8cf9b"/>`;
 }
 
-/** The picture at `time` seconds. The same film and time always give the same string. */
-export function frame(film, time) {
+function voiceLevelAt(audioClips, who, time) {
+  const clip = audioClips.find((item) => item.who === who && time >= item.at && time < item.at + item.envelope.length / 30);
+  if (!clip) return null;
+  const position = Math.max(0, (time - clip.at) * 30), index = Math.floor(position);
+  const a = clip.envelope[index] || 0, b = clip.envelope[Math.min(index + 1, clip.envelope.length - 1)] || a;
+  return a + (b - a) * (position - index);
+}
+
+/** The picture at `time` seconds. Optional audioClips carry measured voice energy for rendered lip-sync. */
+export function frame(film, time, { audioClips = [] } = {}) {
   validateFilm(film);
+  const globalTime = Math.max(0, time);
   let t = Math.min(Math.max(0, time), filmDuration(film) - 0.001), i = 0;
   while (t >= sceneSeconds(film.scenes[i])) t -= sceneSeconds(film.scenes[i++]);
   const scene = film.scenes[i];
@@ -152,11 +164,20 @@ export function frame(film, time) {
   while (local >= scene.shots[j].seconds) local -= scene.shots[j++].seconds;
   const cam = scene.shots[j].camera || { x: WIDTH / 2, y: HEIGHT / 2, zoom: 1 };
   const people = film.cast.filter((c) => scene.start[c.id]).map((c) => {
-    const s = stateAt(scene, c.id, t), feet = 345 + THIGH + SHIN + 14;
+    const hasVoiceTrack = audioClips.some((clip) => clip.who === c.id);
+    const measuredLevel = voiceLevelAt(audioClips, c.id, globalTime);
+    const s = stateAt(scene, c.id, t, hasVoiceTrack ? (measuredLevel ?? 0) : null), feet = 345 + THIGH + SHIN + 14;
     return `<g data-who="${c.id.replace(/[^\w-]/g, "")}"><ellipse cx="${s.x.toFixed(2)}" cy="${GROUND + 6}" rx="${(72 - s.hop * 0.6).toFixed(2)}" ry="10" fill="#000" opacity=".18"/><g transform="translate(${(s.x - 200 * SIZE).toFixed(2)} ${(GROUND - feet * SIZE).toFixed(2)}) scale(${SIZE})">${rigGroup(c.appearance, s)}</g></g>`;
   }).join("");
   const esc = (v) => String(v).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-  const captions = film.cast.filter((c) => scene.start[c.id]).map((c) => ({ c, line: stateAt(scene, c.id, t).line })).filter((x) => x.line)
-    .map(({ c, line }, n) => `<text x="${WIDTH / 2}" y="${HEIGHT - 16 - n * 26}" text-anchor="middle" font-size="20" font-family="sans-serif" fill="#fff" stroke="#000" stroke-width="4" paint-order="stroke">${esc(c.name || c.id)}: ${esc(line)}</text>`).join("");
+  const captionItems = film.cast.filter((c) => scene.start[c.id]).map((c) => ({ c, line: stateAt(scene, c.id, t).line })).filter((x) => x.line);
+  const captions = captionItems.map(({ c, line }, n) => {
+    const label = `${c.name || c.id}: ${line}`;
+    const words = label.split(/\s+/), rows = []; let row = "";
+    for (const word of words) { if ((row + " " + word).trim().length > 48 && row) { rows.push(row); row = word; } else row = (row ? row + " " : "") + word; }
+    if (row) rows.push(row);
+    const y0 = HEIGHT - 24 - n * (rows.length * 25 + 10);
+    return `<g><rect x="${WIDTH / 2 - 390}" y="${y0 - rows.length * 24}" width="780" height="${rows.length * 25 + 14}" rx="12" fill="#080d18" opacity=".78"/>${rows.map((text, i) => `<text x="${WIDTH / 2}" y="${y0 - (rows.length - i - 1) * 25}" text-anchor="middle" font-size="19" font-weight="600" font-family="sans-serif" fill="#fff">${esc(text)}</text>`).join("")}</g>`;
+  }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"><g transform="translate(${WIDTH / 2} ${HEIGHT / 2}) scale(${cam.zoom}) translate(${-cam.x} ${-cam.y})">${park()}${people}</g>${captions}</svg>`;
 }

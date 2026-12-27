@@ -1,4 +1,4 @@
-# Independent NOVA review — v0.7.1 development build
+# Independent NOVA review — v0.7.3 lip-sync build
 
 You are the independent second reviewer. Review this ZIP as source code, not as a marketing brief. Do not assume a feature works because a button or endpoint exists.
 
@@ -6,18 +6,25 @@ You are the independent second reviewer. Review this ZIP as source code, not as 
 
 ### 1. Animation Studio
 Inspect:
+- `core/src/studio/scene.js`, `core/test/scene-projects.test.js`, and the manager/scene database migration
 - `core/src/studio/film.js`, `rig.js`, `characterArt.js`, `director.js`, `films.js`, `video.js`
 - `core/src/index.js`
 - `core/src/studio/methods.js`, `routes.js`
 - `dashboard/src/Animation.jsx`, `dashboard/src/engine/*`
 
 Verify:
+- Studio presents the AI scene builder and character director as one Animation Studio workspace.
+- Chat can create a saved editable scene plan from an explicit animation prompt, and accurately distinguishes a plan from generated visuals/narration/MP4.
 - Person and fruit rigs render consistently across frames.
 - Scene timeline event add/edit/remove operations preserve valid film data.
 - Saved films are owner-scoped and can be reopened/updated.
 - Export route is actually connected to the FFmpeg job pipeline.
 - MP4 contains H.264 video and, when enabled and configured, AAC character voice audio.
-- Dialogue timing, voice selection, and mouth-flap behavior are honest and understandable.
+- Dialogue timing, voice selection, and mouth movement are honest and understandable.
+- Inspect `buildLipSyncEnvelope` in `core/src/studio/films.js`: verify PCM sample-rate handling, silence gating, envelope duration, and the relationship between voice clip trimming and event duration.
+- Verify `encodeFilm` passes the correct speaker-specific voice envelope into each frame and that only the speaking character moves their mouth.
+- Confirm captions remain visible through quiet phonemes and wrap without clipping.
+- Distinguish audio-energy mouth movement from true phoneme/viseme alignment; do not call it phoneme-accurate.
 - FFmpeg self-test and quota/error handling cannot be bypassed.
 - Identify missing features: phoneme lip-sync, music beds, sound effects, more sets, character/scene editor depth, etc.
 
@@ -30,6 +37,8 @@ Inspect:
 - the Tasks tab in `dashboard/src/App.jsx`
 
 Verify:
+- `nova_projects` and `nova_scene_projects` remain isolated under every initialization order.
+- Legacy scene-project migration preserves documents without breaking manager project/task tables.
 - Project/task CRUD works with PostgreSQL.
 - Owner scoping is correct and no user can read or mutate another user's records.
 - Task priority and due dates are validated and handled consistently.

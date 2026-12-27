@@ -84,7 +84,13 @@ function eyes(cx, cy, s, ink, e, blink = false, look = 0) {
     default: return eye(L, cy, 16, ink, 2 + look, 1) + eye(R, cy, 16, ink, 2 + look, 1);
   }
 }
-function mouth(cx, y, ink, e) {
+function mouth(cx, y, ink, e, mouthOpen = 0) {
+  const opening = Math.max(0, Math.min(1, Number(mouthOpen) || 0));
+  if (opening > 0.04) {
+    const h = 3 + opening * 25;
+    const half = 13 + opening * 13;
+    return `<path d="M${cx - 27} ${y - 3} Q${cx} ${y - 10 - h} ${cx + 27} ${y - 3} Q${cx} ${y + h + 9} ${cx - 27} ${y - 3} Z" fill="#7a1f2b" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M${cx - half} ${y + h * 0.55} Q${cx} ${y + h + 3} ${cx + half} ${y + h * 0.55}" fill="none" stroke="#f87171" stroke-width="${Math.max(2, opening * 5)}" stroke-linecap="round"/>`;
+  }
   switch (e) {
     case "happy": return `<path d="M${cx - 30} ${y - 8} Q${cx} ${y + 38} ${cx + 30} ${y - 8} Z" fill="#7a1f2b" stroke="${ink}" stroke-width="4" stroke-linejoin="round"/><path d="M${cx - 16} ${y + 14} Q${cx} ${y + 24} ${cx + 16} ${y + 14}" fill="#f87171"/>`;
     case "sad": return `<path d="M${cx - 24} ${y + 12} Q${cx} ${y - 14} ${cx + 24} ${y + 12}" ${stroke(ink)}/>`;
@@ -96,13 +102,13 @@ function mouth(cx, y, ink, e) {
     default: return `<path d="M${cx - 18} ${y} L${cx + 18} ${y}" ${stroke(ink)}/>`;
   }
 }
-function face(cx, cy, s, ink, e, k = 1, blink = false, look = 0) {
-  const inner = faceInner(cx, cy, s, ink, e, blink, look);
+function face(cx, cy, s, ink, e, k = 1, blink = false, look = 0, mouthOpen = 0) {
+  const inner = faceInner(cx, cy, s, ink, e, blink, look, mouthOpen);
   return k === 1 ? inner : `<g transform="translate(${cx} ${cy}) scale(${k}) translate(${-cx} ${-cy})">${inner}</g>`;
 }
-function faceInner(cx, cy, s, ink, e, blink, look) {
+function faceInner(cx, cy, s, ink, e, blink, look, mouthOpen = 0) {
   const blush = e === "happy" || e === "love" || e === "wink" ? `<circle cx="${cx - s - 18}" cy="${cy + 30}" r="13" fill="#fb7185" opacity=".45"/><circle cx="${cx + s + 18}" cy="${cy + 30}" r="13" fill="#fb7185" opacity=".45"/>` : "";
-  return `${blush}${brows(cx, cy, s, ink, e)}${eyes(cx, cy, s, ink, e, blink, look)}${mouth(cx, cy + 62, ink, e)}`;
+  return `${blush}${brows(cx, cy, s, ink, e)}${eyes(cx, cy, s, ink, e, blink, look)}${mouth(cx, cy + 62, ink, e, mouthOpen)}`;
 }
 function accessory(a, cx, cy, s, top, ink) {
   if (a === "glasses") return `<g ${stroke(ink, 5)}><circle cx="${cx - s}" cy="${cy}" r="26"/><circle cx="${cx + s}" cy="${cy}" r="26"/><path d="M${cx - s + 26} ${cy} L${cx + s - 26} ${cy}"/></g>`;
@@ -148,10 +154,10 @@ function limbs(a, pose) {
 }
 
 /** A fruit's body, face and accessory without limbs, in the 400 x 500 design box. Shared by stills and the animation rig. */
-export function fruitBody(a, e, { blink = false, look = 0 } = {}) {
+export function fruitBody(a, e, { blink = false, look = 0, mouthOpen = 0 } = {}) {
   const sh = SHAPES[a.fruit];
   const body = `<path d="${sh.d}" fill="${a.body}" stroke="#00000040" stroke-width="5" stroke-linejoin="round"/><ellipse cx="${sh.face.x - sh.face.s - 18}" cy="${sh.face.y - 70}" rx="26" ry="14" fill="#fff" opacity=".28" transform="rotate(-30 ${sh.face.x - sh.face.s - 18} ${sh.face.y - 70})"/>`;
-  return `<g transform="translate(44 30) scale(0.78)">${fruitTop(a.fruit, a)}${body}${fruitSeeds(a.fruit)}${face(sh.face.x, sh.face.y, sh.face.s, a.ink, e, 1.25, blink, look)}${accessory(a.accessory, sh.face.x, sh.face.y, sh.face.s, a.fruit === "banana" ? 120 : 160, a.ink)}</g>`;
+  return `<g transform="translate(44 30) scale(0.78)">${fruitTop(a.fruit, a)}${body}${fruitSeeds(a.fruit)}${face(sh.face.x, sh.face.y, sh.face.s, a.ink, e, 1.25, blink, look, mouthOpen)}${accessory(a.accessory, sh.face.x, sh.face.y, sh.face.s, a.fruit === "banana" ? 120 : 160, a.ink)}</g>`;
 }
 const fruitGroup = (a, e, pose, blink) => `${limbs(a, pose)}${fruitBody(a, e, { blink })}`;
 function hairBack(a) {
@@ -165,13 +171,13 @@ function hairFront(a) {
   return "";
 }
 /** Person head and torso for the jointed animation rig. Arms and legs are supplied by rig.js. */
-export function personBody(a, e, { blink = false, look = 0 } = {}) {
+export function personBody(a, e, { blink = false, look = 0, mouthOpen = 0 } = {}) {
   return `<g transform="translate(44 30) scale(0.78)">${hairBack(a)}
     <path d="M112 372 Q118 350 154 340 L246 340 Q282 350 288 372 L310 450 L90 450 Z" fill="${a.outfit}" stroke="#00000030" stroke-width="4"/>
     <rect x="176" y="308" width="48" height="58" rx="14" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
     <circle cx="102" cy="240" r="17" fill="${a.skin}" stroke="#00000030" stroke-width="3"/><circle cx="298" cy="240" r="17" fill="${a.skin}" stroke="#00000030" stroke-width="3"/>
     <circle cx="200" cy="236" r="100" fill="${a.skin}" stroke="#00000030" stroke-width="4"/>
-    ${hairFront(a)}${face(200, 244, 42, a.ink, e, 1, blink, look)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}</g>`;
+    ${hairFront(a)}${face(200, 244, 42, a.ink, e, 1, blink, look, mouthOpen)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}</g>`;
 }
 function personGroup(a, e, blink) { return personBody(a, e, { blink }); }
 function silhouetteGroup(a, e) {
