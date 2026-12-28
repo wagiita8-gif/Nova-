@@ -89,10 +89,17 @@ export function createMemberWorkspace({ db, media }) {
     return (await db.query("select id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at from nova_member_queue_items where id=$1 and user_id=$2", [id, userId])).rows[0] || null;
   }
 
+  async function claimPublish(userId, id) {
+    if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
+    const claimed = await db.query("update nova_member_queue_items set status='publishing',updated_at=now() where id=$1 and user_id=$2 and approved=true and status='approved' and payload->'platforms' ? 'tiktok' returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at", [id, userId]);
+    if (!claimed.rowCount) throw Object.assign(new Error("This TikTok draft is not approved, is already processing, or does not belong to your workspace."), { statusCode: 409 });
+    return claimed.rows[0];
+  }
+
   async function recordPublishResult(userId, id, result) {
     if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
     const status = result?.ok ? "published" : result?.uncertain ? "processing" : "failed";
-    const updated = await db.query("update nova_member_queue_items set status=$3,publish_result=$4,updated_at=now() where id=$1 and user_id=$2 and approved=true returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at", [id, userId, status, JSON.stringify(result || {})]);
+    const updated = await db.query("update nova_member_queue_items set status=$3,publish_result=$4,updated_at=now() where id=$1 and user_id=$2 and approved=true and status='publishing' returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at", [id, userId, status, JSON.stringify(result || {})]);
     if (!updated.rowCount) throw Object.assign(new Error("Approved draft not found in your workspace."), { statusCode: 404 });
     return updated.rows[0];
   }
@@ -108,5 +115,5 @@ export function createMemberWorkspace({ db, media }) {
     return result.rows[0];
   }
 
-  return { get, update, listQueue, uploadVideo, createQueueItem, getQueueItem, recordPublishResult, approveQueueItem };
+  return { get, update, listQueue, uploadVideo, createQueueItem, getQueueItem, claimPublish, recordPublishResult, approveQueueItem };
 }
