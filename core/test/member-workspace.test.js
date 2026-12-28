@@ -5,6 +5,7 @@ import { createMemberWorkspace } from "../src/member-workspace.js";
 function fakeDb() {
   const preferences = new Map();
   const queue = new Map();
+  const uploads = new Map();
   return {
     async query(sql, params = []) {
       const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
@@ -21,6 +22,20 @@ function fakeDb() {
         const row = { auto_approve: params[1], updated_at: "updated" };
         preferences.set(params[0], row);
         return { rowCount: 1, rows: [row] };
+      }
+      if (normalized.startsWith("insert into nova_member_video_uploads")) {
+        uploads.set(params[0], params[1]);
+        return { rowCount: 1, rows: [] };
+      }
+      if (normalized.startsWith("select upload_id from nova_member_video_uploads")) {
+        const owner = uploads.get(params[0]);
+        return { rowCount: owner === params[1] ? 1 : 0, rows: owner === params[1] ? [{ upload_id: params[0] }] : [] };
+      }
+      if (normalized.startsWith("delete from nova_member_video_uploads")) {
+        const owner = uploads.get(params[0]);
+        if (owner !== params[1]) return { rowCount: 0, rows: [] };
+        uploads.delete(params[0]);
+        return { rowCount: 1, rows: [] };
       }
       if (normalized.startsWith("select id, payload")) {
         const rows = [...queue.values()].filter((row) => row.user_id === params[0]);
@@ -94,6 +109,22 @@ test("member publishing claims are single-use and remain scoped to the member", 
   const saved = await workspace.recordPublishResult("member-a", item.id, { ok: true, status: "PUBLISH_COMPLETE" });
   assert.equal(saved.status, "published");
   assert.equal(saved.publish_result.status, "PUBLISH_COMPLETE");
+});
+
+
+test("video uploads can only be attached by the member who uploaded them", async () => {
+  const db = fakeDb();
+  const media = {
+    async saveVideoUpload() { return { uploadId: "upload-a", filename: "clip.mp4", mimeType: "video/mp4", size: 1024 }; },
+    async hasVideoUpload() { return true; },
+    async consumeVideoUpload(uploadId, itemId) { return { itemId, filename: "clip.mp4", mimeType: "video/mp4", size: 1024 }; },
+  };
+  const workspace = createMemberWorkspace({ db, media });
+  const asset = await workspace.uploadVideo("member-a", { data: Buffer.from("video"), mimeType: "video/mp4", filename: "clip.mp4" });
+  assert.equal(asset.uploadId, "upload-a");
+  await assert.rejects(workspace.createQueueItem("member-b", { title: "Other member", caption: "No access", platforms: ["tiktok"], videoUploadId: asset.uploadId }), { statusCode: 404 });
+  const item = await workspace.createQueueItem("member-a", { title: "My video", caption: "My caption", platforms: ["tiktok"], videoUploadId: asset.uploadId });
+  assert.deepEqual(item.payload.media, { type: "video", filename: "clip.mp4", mimeType: "video/mp4", size: 1024 });
 });
 
 test("member queue validates content and platform selection", async () => {
