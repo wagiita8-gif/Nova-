@@ -8,7 +8,7 @@ function fakeDb() {
   return {
     async query(sql, params = []) {
       const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
-      if (normalized.startsWith("create table")) return { rowCount: 0, rows: [] };
+      if (normalized.startsWith("create table") || normalized.startsWith("alter table")) return { rowCount: 0, rows: [] };
       if (normalized.startsWith("delete from nova_member_oauth_states")) {
         for (const [key, row] of states) {
           if (params.length >= 2 ? row.user_id === params[0] && row.platform === params[1] : row.consumed) states.delete(key);
