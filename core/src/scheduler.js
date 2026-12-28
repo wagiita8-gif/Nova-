@@ -108,7 +108,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
       }
     }
     if (video?.video) {
-      const encoded = video.video.replace(/^data:video\\/mp4;base64,/, "");
+      const encoded = video.video.replace(/^data:video\/mp4;base64,/, "");
       const data = Buffer.from(encoded, "base64");
       if (!data.length) throw new Error("The rendered video was empty.");
       const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(idea.title || "nova-post").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
