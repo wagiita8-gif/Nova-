@@ -7,7 +7,7 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
@@ -123,6 +123,7 @@ app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
 }));
 const studioDb = { query: dbQuery };
 const studioLibrary = createLibrary({ db: studioDb, saveMedia: saveMediaForStudio });
+setAutonomousLibrary(studioLibrary);
 const studioStory = createStoryStore({ db: studioDb });
 const studioProviders = createProviderRegistry();
 const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
