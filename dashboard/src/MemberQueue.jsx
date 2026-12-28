@@ -64,7 +64,7 @@ export function MemberQueue({ call, setNotice }) {
   };
 
   const publishTikTok = async (item) => {
-    if (!consent[item.id]) { setNotice("Confirm that you reviewed this video and caption before publishing."); return; }
+    if (!consent[item.id]) { setNotice("Confirm that you reviewed this video and caption before uploading."); return; }
     if (!window.confirm("Send this video draft to the TikTok account connected to your workspace?")) return;
     setBusy(true);
     try {
