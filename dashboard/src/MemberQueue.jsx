@@ -54,6 +54,16 @@ export function MemberQueue({ call, setNotice }) {
     finally { setBusy(false); }
   };
 
+  const checkTikTokStatus = async (item) => {
+    setBusy(true);
+    try {
+      const result = await call("/api/member/queue/" + item.id + "/publish/tiktok/status", "POST", {});
+      await refresh();
+      setNotice(result.result?.note || "TikTok status refreshed.");
+    } catch (error) { setNotice(error.message); }
+    finally { setBusy(false); }
+  };
+
   const publishTikTok = async (item) => {
     if (!consent[item.id]) { setNotice("Confirm that you reviewed this video and caption before publishing."); return; }
     if (!window.confirm("Send this video and caption to the TikTok account connected to your workspace?")) return;
@@ -88,6 +98,7 @@ export function MemberQueue({ call, setNotice }) {
           <label className="member-publish-consent"><input type="checkbox" checked={!!consent[item.id]} onChange={(event) => setConsent((current) => ({ ...current, [item.id]: event.target.checked }))} />I reviewed this video, caption and privacy setting, and authorize this post.</label>
           <button type="button" disabled={busy || !consent[item.id]} onClick={() => publishTikTok(item)}>Publish to my TikTok</button>
         </div>}
+        {item.status === "processing" && item.publish_result?.publishId && <button type="button" disabled={busy} onClick={() => checkTikTokStatus(item)}>Check TikTok status</button>}
         {item.publish_result?.note && <small>{item.publish_result.note}</small>}
       </article>)}
     </div>
