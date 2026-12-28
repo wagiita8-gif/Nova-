@@ -3,6 +3,7 @@ import { Composer, EditPost } from "./Composer.jsx";
 import { Invite } from "./Login.jsx";
 import { Studio } from "./Studio.jsx";
 import { TikTokConnect } from "./TikTokConnect.jsx";
+import { TikTokPublish } from "./TikTokPublish.jsx";
 
 const API = import.meta.env.VITE_API || "http://localhost:3001";
 export const call = async (path, method = "GET", body) => {
