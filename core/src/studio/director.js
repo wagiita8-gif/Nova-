@@ -4,10 +4,26 @@ import { DEMO_FILM } from "./demo-film.js";
 import { chatWithHistory } from "../brain.js";
 
 export async function directFilm(prompt, ask = chatWithHistory) {
-  const system = `Reply with JSON only: an animated film in exactly the format of this example. Give each cast member a distinct "voice" chosen from these supported prebuilt voices: Achernar, Achird, Algenib, Algieba, Alnilam, Aoede, Autonoe, Callirrhoe, Charon, Despina, Enceladus, Erinome, Fenrir, Gacrux, Iapetus, Kore, Laomedeia, Leda, Orus, Puck, Pulcherrima, Rasalgethi, Sadachbia, Sadaltager, Schedar, Sulafat, Umbriel, Vindemiatrix, Zephyr, Zubenelgenubi. Add dialogue events {"who","type":"say","at","dur","text"} (text under 90 characters). Fruit or person characters and the "park" set. 2 to 4 scenes. Example: ${JSON.stringify(DEMO_FILM)}`;
-  const reply = await ask([{ role: "user", content: prompt }], { system });
-  let film;
-  try { film = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)); }
-  catch { throw Object.assign(new Error("The AI did not return a usable film. Try again."), { statusCode: 502 }); }
-  return validateFilm(ensureDistinctVoices(film));
+  const system = `Reply with JSON only: an animated film in exactly the format of this example. Give each cast member a distinct "voice" chosen from these supported prebuilt voices: Achernar, Achird, Algenib, Algieba, Alnilam, Aoede, Autonoe, Callirrhoe, Charon, Despina, Enceladus, Erinome, Fenrir, Gacrux, Iapetus, Kore, Laomedeia, Leda, Orus, Puck, Pulcherrima, Rasalgethi, Sadachbia, Sadaltager, Schedar, Sulafat, Umbriel, Vindemiatrix, Zephyr, Zubenelgenubi.
+Every cast member MUST speak at least once in the film. Every scene MUST contain spoken dialogue events of the form {"who","type":"say","at","dur","text"}; text must be under 90 characters and the duration must leave enough time to speak it. Do not create an action-only or silent film. Use fruit or person characters and the "park" set. Create 2 to 4 scenes. Example: ${JSON.stringify(DEMO_FILM)}`;
+
+  let request = prompt;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const reply = await ask([{ role: "user", content: request }], { system });
+    let film;
+    try { film = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)); }
+    catch { throw Object.assign(new Error("The AI did not return a usable film. Try again."), { statusCode: 502 }); }
+    film = validateFilm(ensureDistinctVoices(film));
+    const speakers = new Set(film.scenes.flatMap((scene) => scene.shots.flatMap((shot) => (shot.events || []).filter((event) => event.type === "say").map((event) => event.who))));
+    const missing = film.cast.filter((character) => !speakers.has(character.id));
+    const silentScenes = film.scenes.map((scene, index) => ({ scene, number: index + 1 }))
+      .filter(({ scene }) => !scene.shots.some((shot) => (shot.events || []).some((event) => event.type === "say")));
+    if (!missing.length && !silentScenes.length) return film;
+    if (attempt === 1) {
+      const details = [...missing.map((c) => c.name || c.id), ...silentScenes.map(({ number }) => `scene ${number}`)];
+      throw Object.assign(new Error(`The AI left out spoken dialogue for ${details.join(", ")}. Please try directing the film again.`), { statusCode: 502 });
+    }
+    request = `${prompt}\n\nCorrection: the previous draft omitted spoken lines for ${missing.map((c) => c.name || c.id).join(", ") || "one or more scenes"}. Rewrite the complete film. Every character must speak, and every scene must contain at least one say event.`;
+  }
+  throw Object.assign(new Error("The AI could not create a film with dialogue. Try again."), { statusCode: 502 });
 }
