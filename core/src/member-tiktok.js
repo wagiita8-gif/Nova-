@@ -137,16 +137,26 @@ export function createMemberTikTok({ connections }) {
     if (!initResponse.ok || initData.error?.code !== "ok" || !initData.data?.publish_id || !initData.data?.upload_url) {
       throw Object.assign(new Error(initData.error?.message || "TikTok did not initialize the video upload."), { statusCode: 502 });
     }
-    const upload = await fetch(initData.data.upload_url, {
-      method: "PUT",
-      headers: { "Content-Type": media.mimeType || "video/mp4", "Content-Length": String(media.data.length), "Content-Range": "bytes 0-" + (media.data.length - 1) + "/" + media.data.length },
-      body: media.data, signal: AbortSignal.timeout(120000),
-    });
-    if (!upload.ok) throw Object.assign(new Error("TikTok video upload failed (" + upload.status + "). Check the TikTok account before retrying."), { statusCode: 502, uncertain: upload.status >= 500 });
-    const statusResponse = await fetch(API + "/v2/post/publish/status/fetch/", {
-      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
-      body: JSON.stringify({ publish_id: initData.data.publish_id }), signal: AbortSignal.timeout(20000),
-    });
+    let upload;
+    try {
+      upload = await fetch(initData.data.upload_url, {
+        method: "PUT",
+        headers: { "Content-Type": media.mimeType || "video/mp4", "Content-Length": String(media.data.length), "Content-Range": "bytes 0-" + (media.data.length - 1) + "/" + media.data.length },
+        body: media.data, signal: AbortSignal.timeout(120000),
+      });
+    } catch {
+      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "The TikTok upload connection was interrupted. Check TikTok before retrying this draft." };
+    }
+    if (!upload.ok) return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok returned an upload error. Check TikTok before retrying this draft." };
+    let statusResponse;
+    try {
+      statusResponse = await fetch(API + "/v2/post/publish/status/fetch/", {
+        method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
+        body: JSON.stringify({ publish_id: initData.data.publish_id }), signal: AbortSignal.timeout(20000),
+      });
+    } catch {
+      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok accepted the upload but its final status could not be checked. Verify in TikTok before retrying." };
+    }
     const statusData = await statusResponse.json().catch(() => ({}));
     if (!statusResponse.ok || statusData.error?.code !== "ok") {
       return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok accepted the upload but NOVA could not confirm its final status. Check TikTok before retrying." };
