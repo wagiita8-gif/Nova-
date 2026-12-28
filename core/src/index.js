@@ -11,6 +11,7 @@ import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectIte
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
+import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo } from "./connectors/tiktok.js";
 import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { parseReminder } from "./reminders.js";
@@ -99,6 +100,22 @@ app.get("/api/platforms", route(async (req, res) => {
 }));
 app.post("/api/platforms/facebook/check", route(async (req, res) => res.json(await platforms.facebook.check())));
 app.post("/api/platforms/instagram/check", route(async (req, res) => res.json(await platforms.instagram.check())));
+app.get("/api/platforms/tiktok/status", route(async (req, res) => res.json(await getTikTokConnection())));
+app.post("/api/platforms/tiktok/connect", route(async (req, res) => res.json(await beginTikTokOAuth())));
+app.get("/api/platforms/tiktok/callback", route(async (req, res) => {
+  if (req.query.error) return res.status(400).send("TikTok authorization was not completed. You can close this page and try again in NOVA.");
+  await completeTikTokOAuth({ code: String(req.query.code || ""), state: String(req.query.state || "") });
+  const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
+  res.redirect(303, dashboard ? `${dashboard.replace(/\\/$/, "")}/?tiktok=connected` : "/");
+}));
+app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.json(await queryTikTokCreatorInfo())));
+app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
+  const item = await queue.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
+  const result = await publishTikTokVideo(item, req.body || {});
+  await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
+  res.status(result.uncertain ? 202 : 200).json(result);
+}));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
 app.post("/api/resume", route(async (req, res) => { await logEvent("resumed"); res.json(await setState({ paused: false })); }));
 app.post("/api/auto-approve", route(async (req, res) => {
