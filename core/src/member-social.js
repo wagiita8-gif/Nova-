@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 const GRAPH = "https://graph.facebook.com";
 const GOOGLE = "https://oauth2.googleapis.com";
 const YOUTUBE = "https://www.googleapis.com/youtube/v3";
@@ -145,5 +147,5 @@ export function createMemberSocial({ connections, env = process.env }) {
 }
 
 function cryptoState() {
-  return requireRandomState();
+  return randomBytes(32).toString("hex");
 }
