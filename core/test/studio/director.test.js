@@ -18,3 +18,14 @@ test("AI-directed characters receive separate default voices when the model omit
   const made = await directFilm("x", async () => JSON.stringify(film));
   assert.deepEqual(made.cast.map((c) => c.voice), ["Kore", "Puck"]);
 });
+
+test("a directed film is regenerated rather than accepted without dialogue in every scene", async () => {
+  const silent = structuredClone(DEMO_FILM);
+  for (const scene of silent.scenes) for (const shot of scene.shots) shot.events = shot.events.filter((event) => event.type !== "say");
+  let calls = 0;
+  await assert.rejects(
+    directFilm("A story", async () => { calls++; return JSON.stringify(silent); }),
+    /spoken dialogue/i,
+  );
+  assert.equal(calls, 2);
+});
