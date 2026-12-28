@@ -2,6 +2,7 @@ import { useState } from "react";
 import App, { call } from "./App.jsx";
 import { Projects } from "./Projects.jsx";
 import { Videos } from "./Videos.jsx";
+import { MemberHelp } from "./MemberHelp.jsx";
 
 const signedIn = () => sessionStorage.getItem("nova_api_key") ? "owner" : localStorage.getItem("nova_token") ? "member" : "";
 const signOut = () => { sessionStorage.removeItem("nova_api_key"); localStorage.removeItem("nova_token"); location.reload(); };
@@ -21,6 +22,7 @@ function Member() {
   const [tab, setTab] = useState("Scenes"), [notice, setNotice] = useState("");
   return <div className="app">
     <header><h1>NOVA Studio</h1><button onClick={signOut}>Sign out</button></header>
+    <MemberHelp />
     {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
     <nav>{["Scenes", "Videos"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {tab === "Scenes" ? <Projects call={call} setNotice={setNotice} member /> : <Videos call={call} setNotice={setNotice} member />}
