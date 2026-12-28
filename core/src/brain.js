@@ -64,10 +64,25 @@ export async function chatWithHistory(messages, options = {}) {
 
 const NOVA_BRAND_VOICE = `You create social content for NOVA Media, the public showcase of NOVA, an AI communications and publishing assistant. NOVA speaks in first person when describing its own real capabilities: "I am NOVA", "I create", "I coordinate", "I publish". Use a confident, intelligent, modern, slightly futuristic voice without pretending to be human. Mix self-introduction and honest product demonstrations with genuinely useful, entertaining, relevant posts; do not make every post an advertisement. Never invent capabilities, metrics, integrations, users, or completed actions. Only say NOVA generated or published a post if that is true. Use the brand palette midnight navy, electric blue, and restrained warm gold. Return a concise caption and relevant hashtags.`;
 
-export async function generateIdea(topic = "anything engaging", { recent = [], facts = "" } = {}) {
+export function platformContentBrief(platform = "facebook") {
+  const briefs = {
+    facebook: "Facebook Page: conversational, community-oriented storytelling; useful context, relatable examples, clear discussion prompts. Use a strong feed image when one is available; video is also suitable.",
+    instagram: "Instagram: visual-first, concise, emotionally clear caption; strong hook, readable line breaks, selective hashtags. Every post must have a relevant image or Reel video attached before approval or publishing.",
+    tiktok: "TikTok: short-form video-first concept, immediate hook, spoken/on-screen narration plan and concise caption. Do not pretend a static image is a video; this platform remains unavailable until its publishing adapter is connected.",
+    youtube: "YouTube: video-first title/description, clear viewer value and an actual video asset. Do not treat a still image as an uploadable video; this platform remains unavailable until its publishing adapter is connected.",
+    github: "GitHub: developer-facing repository updates, changelogs, release notes, build logs and useful technical explanations—not generic social promotion. NEVER attach or publish a standalone decorative image. Visual media is allowed only as a narrated video or a video with an appropriate music track; otherwise use text/Markdown only. GitHub publishing is not connected in this build.",
+  };
+  return briefs[String(platform || "facebook").toLowerCase()] || "Write for the named platform's native audience and format. Never claim unsupported integrations or capabilities.";
+}
+
+export async function generateIdea(topic = "anything engaging", { recent = [], facts = "", platform = "facebook" } = {}) {
+  const targetPlatform = String(platform || "facebook").toLowerCase();
   const recentText = recent.slice(0, 15).map((r, i) => `${i + 1}. ${r.title} - ${String(r.caption || "").slice(0, 140)}`).join("\n");
-  const system = `${NOVA_BRAND_VOICE}${facts ? ` Verified facts about NOVA's current capabilities (do not claim anything beyond these): ${facts}` : ""}${recentText ? ` Recent posts. Do NOT repeat these topics, angles or phrasing:\n${recentText}\n` : ""} Return valid JSON only. Do not put hashtags inside the caption.`;
-  const request = `Create ONE original Facebook-ready post for NOVA Media about: ${String(topic).slice(0, 300)}. Make it visually specific and suitable for an accompanying image. Return JSON only, no markdown, in this shape: {"title":"...","caption":"...","hashtags":["..."],"imagePrompt":"A detailed image-generation prompt; no text or lettering in the image."}`;
+  const system = `${NOVA_BRAND_VOICE} Platform strategy for ${targetPlatform}: ${platformContentBrief(targetPlatform)}${facts ? ` Verified facts about NOVA's current capabilities (do not claim anything beyond these): ${facts}` : ""}${recentText ? ` Recent posts. Do NOT repeat these topics, angles or phrasing:\n${recentText}\n` : ""} Return valid JSON only. Do not put hashtags inside the caption.`;
+  const mediaInstruction = targetPlatform === "github"
+    ? "Return imagePrompt as an empty string. Do not suggest a standalone image."
+    : "Include a useful imagePrompt for a relevant visual; do not include text or lettering in the image.";
+  const request = `Create ONE original ${targetPlatform}-ready post for NOVA Media about: ${String(topic).slice(0, 300)}. Follow the platform strategy exactly. ${mediaInstruction} Return JSON only, no markdown, in this shape: {"title":"...","caption":"...","hashtags":["..."],"imagePrompt":"..."}`;
   let note = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const text = await chatWithHistory([{ role: "user", content: request + note }], { system });
