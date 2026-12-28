@@ -195,10 +195,10 @@ export function Animation() {
       </div>
       <span>{status}</span>
       <h3>{film.title}</h3>
-      <small>Dialogue is generated with Gemini character voices. In exported videos, mouth opening follows the generated voice waveform; captions follow each active dialogue line. The live preview uses an approximate mouth-motion guide.</small>
+      <small>The editor preview is silent: it only previews animation and approximate mouth movement. Gemini character voices are generated during MP4 export; play the finished MP4 below to hear dialogue. Exported captions follow each dialogue line, and mouth movement follows the generated voice waveform.</small>
       <div className="film" dangerouslySetInnerHTML={{ __html: frame(film, time) }} />
       <div className="row">
-        <button className="go" onClick={() => { if (time >= total) setTime(0); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</button>
+        <button className="go" onClick={() => { if (time >= total) setTime(0); setPlaying(!playing); }}>{playing ? "Pause preview" : "Play silent preview"}</button>
         <button onClick={() => { setTime(0); setPlaying(false); }}>Restart</button>
         <span>{time.toFixed(1)}s of {total}s</span>
       </div>
