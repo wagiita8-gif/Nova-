@@ -66,7 +66,19 @@ export function Animation() {
     for (const event of events) {
       const generated = await call("/api/studio/creator/narrate", "POST", { text: event.text, voice: event.voice });
       const audioData = await call(`/api/studio/creator/audio/${encodeURIComponent(generated.audioId)}`);
-      clips.push({ ...event, seconds: generated.seconds, audio: new Audio(`data:audio/wav;base64,${audioData.audio}`) });
+      const raw = atob(audioData.pcm), samples = raw.length / 2, windowSize = Math.max(1, Math.round(audioData.rate / 30)), envelope = [];
+      for (let start = 0; start < samples; start += windowSize) {
+        const end = Math.min(samples, start + windowSize);
+        let sum = 0;
+        for (let i = start; i < end; i++) {
+          let value = raw.charCodeAt(i * 2) | (raw.charCodeAt(i * 2 + 1) << 8);
+          if (value > 32767) value -= 65536;
+          sum += value * value;
+        }
+        const rms = Math.sqrt(sum / Math.max(1, end - start));
+        envelope.push(Math.pow(Math.max(0, Math.min(1, (rms - 220) / 3300)), 0.72));
+      }
+      clips.push({ ...event, seconds: generated.seconds, rate: audioData.rate, envelope, audio: new Audio(`data:audio/wav;base64,${audioData.audio}`) });
     }
     previewClips.current = clips;
     if (!clips.length) throw new Error("Add dialogue before playing a voiced preview.");
@@ -261,7 +273,7 @@ export function Animation() {
       <span>{status}</span>
       <h3>{film.title}</h3>
       <small>Press Play to hear each character speak in their assigned Gemini voice while the animation runs. Captions and mouth movement are shown during the preview. Export MP4 to save the finished voiced animation.</small>
-      <div className="film" dangerouslySetInnerHTML={{ __html: frame(film, time) }} />
+      <div className="film" dangerouslySetInnerHTML={{ __html: frame(film, time, { audioClips: previewClips.current }) }} />
       <div className="row">
         <button className="go" onClick={playPreview} disabled={busy}>{playing ? "Pause preview" : "Play with voices"}</button>
         <button onClick={() => { stopPreviewAudio(); setTime(0); setPlaying(false); }}>Restart</button>
