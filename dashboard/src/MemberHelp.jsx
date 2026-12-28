@@ -6,7 +6,7 @@ const GUIDE = [
   { id: "videos", title: "Your videos", status: "Available", steps: ["Open Videos to see your rendered projects.", "Choose a video to review it.", "Keep your own project work in your account."] },
   { id: "approval", title: "Auto-approve & publishing", status: "Partly available", steps: ["Your personal Auto-approve switch is available in Publishing preferences. It starts ON by default.", "Turn it OFF when you want future posts to wait for your approval. This setting affects only your account.", "Turning it off does not cancel posts already approved or scheduled. Invitee social publishing is still being built."] },
   { id: "connect", title: "Connect social platforms", status: "Coming soon", steps: ["You'll connect your own social accounts through each platform's official authorization screen.", "NOVA will only publish to accounts you connect and authorize.", "You can disconnect an account whenever you choose."] },
-  { id: "schedule", title: "Queue & schedule", status: "Coming soon", steps: ["Your queue will show drafts, items awaiting approval and scheduled posts.", "Check the platform, date, time and attached media before approving.", "Scheduled publishing depends on NOVA's backend being available and your platform authorization remaining valid."] },
+  { id: "schedule", title: "Your drafts & approvals", status: "Partly available", steps: ["Open My drafts to save a post privately in your workspace.", "Choose the platforms the draft is intended for. These are selections only; no social account is contacted.", "When auto-approve is OFF, a new draft waits for your approval. When it is ON, the draft is marked approved automatically."] },
 ];
 
 export function MemberHelp() {
@@ -19,7 +19,7 @@ export function MemberHelp() {
       <header className="member-help-header"><div><small>NOVA HELP CENTRE</small><h2 id="member-help-title">Quick guides</h2></div><button type="button" aria-label="Close guides" onClick={() => setOpen(false)}>×</button></header>
       <div className="member-help-layout">
         <nav aria-label="Guide topics">{GUIDE.map((item) => <button type="button" key={item.id} className={active === item.id ? "active" : ""} onClick={() => setActive(item.id)}>{item.title}<small>{item.status}</small></button>)}</nav>
-        <article><span className={selected.status === "Available" ? "guide-status available" : "guide-status"}>{selected.status}</span><h3>{selected.title}</h3><ol>{selected.steps.map((step) => <li key={step}>{step}</li>)}</ol>{selected.status !== "Available" && <p className="guide-note">{selected.status === "Partly available" ? "The preference control works now; creating, connecting and publishing social posts from invitee workspaces is not enabled yet." : "This guide previews a feature being built. It is not available in your workspace yet."}</p>}</article>
+        <article><span className={selected.status === "Available" ? "guide-status available" : "guide-status"}>{selected.status}</span><h3>{selected.title}</h3><ol>{selected.steps.map((step) => <li key={step}>{step}</li>)}</ol>{selected.status !== "Available" && <p className="guide-note">{selected.id === "schedule" ? "Private draft storage and approval are available. Scheduling and actual social publishing are not enabled yet." : "The preference control works now; connecting and publishing social posts from invitee workspaces is not enabled yet."}</p>}</article>
       </div>
     </section>}
   </>;
