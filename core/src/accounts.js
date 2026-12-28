@@ -11,6 +11,7 @@ export const MEMBER_ROUTES = [
   ["GET", /^\/api\/member\/queue$/], ["POST", /^\/api\/member\/queue$/], ["POST", /^\/api\/member\/queue\/[\w-]+\/approve$/],
   ["GET", /^\/api\/member\/connections$/], ["DELETE", /^\/api\/member\/connections\/(facebook|instagram|tiktok|youtube)$/],
   ["GET", /^\/api\/member\/platforms\/tiktok\/status$/], ["POST", /^\/api\/member\/platforms\/tiktok\/connect$/],
+  ["POST", /^\/api\/member\/platforms\/(facebook|instagram|youtube)\/connect$/],
   ["POST", /^\/api\/member\/queue\/video-upload$/], ["POST", /^\/api\/member\/queue\/[\w-]+\/publish\/tiktok$/], ["POST", /^\/api\/member\/queue\/[\w-]+\/publish\/tiktok\/status$/],
   ["GET", /^\/api\/studio\/my-images$/], ["POST", /^\/api\/studio\/my-images$/], ["DELETE", /^\/api\/studio\/my-images\/[\w-]+$/],
   ["GET", /^\/api\/studio\/(projects|videos)$/], ["GET", /^\/api\/studio\/(projects|videos)\/[\w-]+$/],
