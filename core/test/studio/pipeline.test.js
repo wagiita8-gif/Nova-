@@ -22,7 +22,7 @@ test("full pipeline: each scene keeps its own picture and voice in the MP4", { s
   const db = { async query(sql, a = []) {
     if (sql.startsWith("insert into nova_narrations")) voices.set(a[0], { owner: a[1], rate: a[2], data: a[3] });
     if (sql.startsWith("select rate,data")) return { rows: [voices.get(a[0])].filter((v) => v?.owner === a[1]) };
-    if (sql.startsWith("insert into nova_projects")) projects.set(a[0], { id: a[0], title: a[1], doc: JSON.parse(a[2]), owner: a[3] });
+    if (sql.startsWith("insert into nova_scene_projects")) projects.set(a[0], { id: a[0], title: a[1], doc: JSON.parse(a[2]), owner: a[3] });
     if (sql.startsWith("select id,title,doc")) return { rows: [projects.get(a[0])].filter((p) => p?.owner === a[1]) };
     if (sql.startsWith("select count")) return { rows: [{ n: 0 }] };
     if (sql.startsWith("insert into nova_videos")) videos.set(a[0], { status: "rendering" });
