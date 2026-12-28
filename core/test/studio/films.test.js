@@ -22,6 +22,7 @@ test("film export requests a separate Gemini voice for each speaking character",
   const { createFilms } = await import("../../src/studio/films.js");
   const { DEMO_FILM } = await import("../../src/studio/demo-film.js");
   const film = structuredClone(DEMO_FILM);
+  for (const scene of film.scenes) for (const shot of scene.shots) shot.events = shot.events.filter((event) => event.type !== "say");
   film.scenes[0].shots[0].events.push(
     { who: "leo", type: "say", at: 1, dur: 1, text: "Hello there" },
     { who: "ava", type: "say", at: 3, dur: 1, text: "Hi Leo" },
@@ -35,4 +36,17 @@ test("film export requests a separate Gemini voice for each speaking character",
   });
   await service.render("film-1", "owner", { includeVoices: true });
   assert.deepEqual(calls, [{ text: "Hello there", voice: "Kore" }, { text: "Hi Leo", voice: "Puck" }]);
+});
+
+test("voice-enabled export refuses a film with no dialogue instead of silently exporting it", async () => {
+  const { createFilms } = await import("../../src/studio/films.js");
+  const { DEMO_FILM } = await import("../../src/studio/demo-film.js");
+  const film = structuredClone(DEMO_FILM);
+  for (const scene of film.scenes) for (const shot of scene.shots) shot.events = shot.events.filter((event) => event.type !== "say");
+  const db = { query: async (sql) => sql.includes("select film") ? { rows: [{ film }] } : { rows: [], rowCount: 1 } };
+  let created = false;
+  const service = createFilms({ db, videos: { assertReady: async () => {}, createJob: async () => { created = true; } },
+    rasterize: async () => Buffer.alloc(0), narrate: async () => ({ audioId: "x", seconds: 1 }), audio: async () => ({ rate: 24000, pcm: Buffer.alloc(48000) }) });
+  await assert.rejects(service.render("film-1", "owner", { includeVoices: true }), /no spoken dialogue.*export would be silent/i);
+  assert.equal(created, false);
 });
