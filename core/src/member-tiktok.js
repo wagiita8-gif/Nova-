@@ -29,9 +29,9 @@ async function oauthToken(fields) {
 }
 
 export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMediaFn = getVideoMedia }) {
-  async function begin(userId) {
-    const state = randomBytes(32).toString("hex");
-    await connections.beginState(userId, "tiktok", state);
+  async function begin(userId, browserVerifier) {
+    const state = "tiktok." + randomBytes(32).toString("hex");
+    await connections.beginState(userId, "tiktok", state, browserVerifier);
     const url = new URL("https://www.tiktok.com/v2/auth/authorize/");
     url.search = new URLSearchParams({
       client_key: required("TIKTOK_CLIENT_KEY"),
@@ -43,9 +43,9 @@ export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMed
     return { url: url.toString() };
   }
 
-  async function complete({ code, state }) {
-    const userId = await connections.consumeState("tiktok", state);
-    if (!userId) return null;
+  async function complete({ code, state, browserVerifier }, userId) {
+    const confirmedUserId = await connections.consumeState("tiktok", state, userId, browserVerifier);
+    if (!confirmedUserId) return null;
     if (!code) throw Object.assign(new Error("TikTok did not return an authorization code."), { statusCode: 400 });
     const tokens = await oauthToken({ code, grant_type: "authorization_code", redirect_uri: redirectUri() });
     if (!tokens.access_token || !tokens.refresh_token || !tokens.open_id) throw new Error("TikTok returned an incomplete token response.");
