@@ -203,7 +203,7 @@ app.post("/api/member/queue/:id/publish/tiktok", syncLimit, route(async (req, re
     const updated = await memberWorkspace.recordPublishResult(req.userId, item.id, result);
     res.status(result.uncertain ? 202 : 200).json({ item: updated, result });
   } catch (error) {
-    await memberWorkspace.recordPublishResult(req.userId, item.id, { ok: false, uncertain: !!error.uncertain, note: error.message });
+    await memberWorkspace.recordPublishResult(req.userId, item.id, { ok: false, permanent: true, note: error.message });
     throw error;
   }
 }));
