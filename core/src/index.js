@@ -39,6 +39,7 @@ import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAccounts, MEMBER_ROUTES } from "./accounts.js";
 import { createMemberWorkspace } from "./member-workspace.js";
+import { createMemberConnections } from "./member-connections.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
@@ -58,6 +59,7 @@ app.use(cors({ origin(origin, callback) {
 } }));
 const accounts = createAccounts({ db: { query: dbQuery } });
 const memberWorkspace = createMemberWorkspace({ db: { query: dbQuery } });
+const memberConnections = createMemberConnections({ db: { query: dbQuery } });
 app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
@@ -180,6 +182,8 @@ app.put("/api/member/settings", route(async (req, res) => res.json(await memberW
 app.get("/api/member/queue", route(async (req, res) => res.json(await memberWorkspace.listQueue(req.userId))));
 app.post("/api/member/queue", route(async (req, res) => res.status(201).json(await memberWorkspace.createQueueItem(req.userId, req.body || {}))));
 app.post("/api/member/queue/:id/approve", route(async (req, res) => res.json(await memberWorkspace.approveQueueItem(req.userId, req.params.id))));
+app.get("/api/member/connections", route(async (req, res) => res.json(await memberConnections.list(req.userId))));
+app.delete("/api/member/connections/:platform", route(async (req, res) => res.json(await memberConnections.disconnect(req.userId, req.params.platform))));
 app.get("/api/studio/my-images", route(async (req, res) => res.json(await studioUserImages.list(req.userId))));
 app.post("/api/studio/my-images", syncLimit, route(async (req, res) => res.status(201).json(await studioUserImages.upload(req.body || {}, req.userId))));
 app.delete("/api/studio/my-images/:id", route(async (req, res) => res.json(await studioUserImages.remove(req.params.id, req.userId))));
