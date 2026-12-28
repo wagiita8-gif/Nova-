@@ -58,6 +58,9 @@ export function createMemberWorkspace({ db, media }) {
     if (!title || !caption || !selected.length) {
       throw Object.assign(new Error("A title, caption and at least one supported platform are required."), { statusCode: 400 });
     }
+    if (selected.includes("tiktok") && !input.videoUploadId) {
+      throw Object.assign(new Error("TikTok drafts need an attached MP4 or MOV video. Remove TikTok from the platform selection to save a text-only draft."), { statusCode: 400 });
+    }
     let scheduledFor = null;
     if (input.scheduledFor) {
       const date = new Date(input.scheduledFor);
