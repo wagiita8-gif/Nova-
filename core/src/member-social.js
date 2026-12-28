@@ -27,7 +27,7 @@ export function createMemberSocial({ connections, env = process.env }) {
 
   async function beginMeta(userId, platform) {
     if (!["facebook", "instagram"].includes(platform)) throw Object.assign(new Error("Unsupported Meta platform."), { statusCode: 400 });
-    const state = cryptoState();
+    const state = platform + "." + cryptoState();
     await connections.beginState(userId, platform, state);
     const scopes = platform === "facebook"
       ? ["pages_show_list", "pages_read_engagement", "pages_manage_posts"]
@@ -101,7 +101,7 @@ export function createMemberSocial({ connections, env = process.env }) {
   }
 
   async function beginYouTube(userId) {
-    const state = cryptoState();
+    const state = "youtube." + cryptoState();
     await connections.beginState(userId, "youtube", state);
     const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     url.search = new URLSearchParams({
