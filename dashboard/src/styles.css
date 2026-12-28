@@ -330,3 +330,10 @@ a { color:#b5a9ff; }
 .member-connection-card small,.member-connection-card.unavailable span{color:var(--muted,#aaa);font-size:.82rem}
 .member-connection-card.unavailable{opacity:.8}
 .member-connection-note{margin:0}
+
+
+.member-draft-form input[type=file]{max-width:100%;font-size:.9rem}
+.member-publish-controls{display:grid;gap:10px;padding-top:10px;border-top:1px solid var(--border,#333)}
+.member-publish-controls>label:first-child{display:grid;gap:5px;max-width:220px}
+.member-publish-consent{display:flex;align-items:flex-start;gap:8px;font-size:.88rem;line-height:1.45}
+.member-publish-consent input{margin-top:3px}
