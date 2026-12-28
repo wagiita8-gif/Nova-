@@ -9,6 +9,10 @@ function fakeDb() {
     async query(sql, params = []) {
       const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
       if (normalized.startsWith("create table")) return { rowCount: 0, rows: [] };
+      if (normalized.startsWith("delete from nova_member_oauth_states")) {
+        for (const [key, row] of states) if (row.consumed) states.delete(key);
+        return { rowCount: 0, rows: [] };
+      }
       if (normalized.startsWith("insert into nova_member_oauth_states")) {
         states.set(params[0], { user_id: params[1], platform: params[2], expires: params[3], consumed: false });
         return { rowCount: 1, rows: [] };
