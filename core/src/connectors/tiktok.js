@@ -234,4 +234,9 @@ export async function publishTikTokVideo(item, options = {}) {
     uncertain: !["PUBLISH_COMPLETE"].includes(status.status)
   };
 }
-\nexport async function queryTikTokPublishStatus(publishId) {\n  if (!publishId || typeof publishId !== "string" || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });\n  const token = await getTikTokAccessToken();\n  return apiJson("/v2/post/publish/status/fetch/", token, { publish_id: publishId });\n}\n
+
+export async function queryTikTokPublishStatus(publishId) {
+  if (!publishId || typeof publishId !== "string" || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });
+  const token = await getTikTokAccessToken();
+  return apiJson("/v2/post/publish/status/fetch/", token, { publish_id: publishId });
+}
