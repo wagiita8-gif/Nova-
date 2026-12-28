@@ -8,6 +8,7 @@ import { buildIdeaContext } from "./content-context.js";
 import { getState } from "./state.js";
 import { logEvent } from "./log.js";
 import { platforms } from "./platforms/index.js";
+import { renderTemplate, sizeForPlatform } from "./studio/graphics.js";
 
 const DEFAULTS = {
   timezone: "Africa/Nairobi",
@@ -18,8 +19,13 @@ const DEFAULTS = {
 
 let autonomousLibrary = null;
 let autonomousVideos = null;
+let autonomousGraphicRenderer = renderTemplate;
 
-export function setAutonomousLibrary(library, videos = null) { autonomousLibrary = library || null; autonomousVideos = videos || null; }
+export function setAutonomousLibrary(library, videos = null, graphicRenderer = renderTemplate) {
+  autonomousLibrary = library || null;
+  autonomousVideos = videos || null;
+  autonomousGraphicRenderer = typeof graphicRenderer === "function" ? graphicRenderer : renderTemplate;
+}
 
 function imageRelevance(asset, idea) {
   const source = `${asset.title || ""} ${asset.prompt || ""}`.toLowerCase();
@@ -37,14 +43,38 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     .map((asset) => ({ asset, score: imageRelevance(asset, idea) }))
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
-  if (!ranked.length) return false;
 
-  // When two or more relevant approved images exist, turn them into a short video
-  // with NOVA's original synthesized music. Fall back to the best single image.
-  if (autonomousVideos && ranked.length >= 2 && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+  // First create an original, provider-free NOVA graphic for this exact post.
+  // Studio renders NOVA's own SVG compositions locally to PNG.
+  let nativeAsset = null;
+  try {
+    const graphic = await autonomousGraphicRenderer("poster", {
+      title: String(idea.title || "NOVA update").slice(0, 120),
+      subtitle: String(idea.caption || idea.description || idea.body || idea.title || "").slice(0, 200),
+    }, { size: sizeForPlatform(platform), genre: "entertainment" });
+    if (graphic?.data && graphic.mimeType === "image/png") {
+      nativeAsset = await autonomousLibrary.saveAsset({
+        method: "template_graphic",
+        provider: "nova-native-studio",
+        title: `NOVA original: ${String(idea.title || "Social post").slice(0, 120)}`,
+        prompt: `Original NOVA-designed ${platform} post graphic for: ${String(idea.title || "")}. ${String(idea.caption || "")}`.slice(0, 1800),
+        mimeType: graphic.mimeType,
+        data: graphic.data,
+        status: "approved",
+        meta: { ...(graphic.meta || {}), generatedFor: platform, autonomous: true, engine: "nova-svg-templates" },
+      });
+      await logEvent("autonomous_native_graphic_created", { itemId: item.id, assetId: nativeAsset.id, platform, method: "nova-svg-templates" });
+    }
+  } catch (graphicError) {
+    await logEvent("autonomous_native_graphic_failed", { itemId: item.id, platform, error: graphicError.message });
+  }
+
+  // NOVA can turn its own graphic plus other relevant approved assets into a
+  // short video with original synthesized music.
+  if (autonomousVideos && nativeAsset && ranked.length >= 1 && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     try {
       await autonomousVideos.assertReady();
-      const selected = ranked.slice(0, 4).map((entry) => entry.asset);
+      const selected = [nativeAsset, ...ranked.slice(0, 3).map((entry) => entry.asset)];
       const job = await autonomousVideos.create({
         assetIds: selected.map((asset) => asset.id),
         secondsEach: 3,
@@ -74,10 +104,14 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     }
   }
 
-  const selected = ranked[0].asset;
+  const selected = nativeAsset || ranked[0]?.asset;
+  if (!selected) return false;
   const media = await autonomousLibrary.copyToItem(selected.id, item.id, { platform });
   await queue.update(item.id, { media });
-  await logEvent("autonomous_library_media_attached", { itemId: item.id, assetId: selected.id, platform, score: ranked[0].score });
+  await logEvent(nativeAsset ? "autonomous_native_graphic_attached" : "autonomous_library_media_attached", {
+    itemId: item.id, assetId: selected.id, platform,
+    ...(nativeAsset ? { method: "nova-svg-templates" } : { score: ranked[0]?.score }),
+  });
   return true;
 }
 
