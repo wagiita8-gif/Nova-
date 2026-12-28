@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Composer, EditPost } from "./Composer.jsx";
 import { Invite } from "./Login.jsx";
 import { Studio } from "./Studio.jsx";
+import { TikTokConnect } from "./TikTokConnect.jsx";
 
 const API = import.meta.env.VITE_API || "http://localhost:3001";
 export const call = async (path, method = "GET", body) => {
@@ -542,7 +543,7 @@ export default function App() {
       </section>}
 
       {tab === "connections" && <section>
-        <h2>Connected services</h2><h3>Social platforms</h3>{Object.entries(platforms).filter(([k]) => k !== "whatsapp").map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.enabled ? "good" : "bad"}`}>{p.enabled ? "Configured" : "Not connected"}</span><small className="line">{p.note}</small>{name === "instagram" && <button disabled={!p.enabled || busy} onClick={async () => { setBusy(true); try { const result = await call("/api/platforms/instagram/check", "POST"); setNotice(result.ok ? `Instagram connected: @${result.account.username} · ${result.account.mediaCount} posts.` : result.note); } catch (error) { setNotice(error.message); } finally { setBusy(false); } }}>Verify Instagram connection</button>}</div>)}
+        <h2>Connected services</h2><h3>Social platforms</h3><TikTokConnect call={call} connected={!!platforms.tiktok?.enabled} setNotice={setNotice} />{Object.entries(platforms).filter(([k]) => k !== "whatsapp").map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.enabled ? "good" : "bad"}`}>{p.enabled ? "Configured" : "Not connected"}</span><small className="line">{p.note}</small>{name === "instagram" && <button disabled={!p.enabled || busy} onClick={async () => { setBusy(true); try { const result = await call("/api/platforms/instagram/check", "POST"); setNotice(result.ok ? `Instagram connected: @${result.account.username} · ${result.account.mediaCount} posts.` : result.note); } catch (error) { setNotice(error.message); } finally { setBusy(false); } }}>Verify Instagram connection</button>}</div>)}
         <div className="card"><b>WhatsApp Business</b><span className={`state ${platforms.whatsapp?.enabled ? "good" : "bad"}`}>{platforms.whatsapp?.enabled ? "Configured" : "Not configured"}</span><small className="line">{platforms.whatsapp?.note}. This uses the official Business Cloud API, not ordinary personal WhatsApp automation.</small></div>
         <h3>AI providers</h3>{aiProviders && Object.entries(aiProviders.providers).map(([name, p]) => <div className="card" key={name}><b>{name}</b><span className={`state ${p.configured ? "good" : "bad"}`}>{p.configured ? "Configured" : "Unavailable"}</span><small className="line">{p.note || p.mode}</small></div>)}
         <p>ChatGPT and Claude API connections are separate from consumer-app chat histories. Exported histories can be imported in the History tab. Meta AI is currently import-only.</p>
