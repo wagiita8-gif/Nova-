@@ -154,6 +154,7 @@ export async function completeTikTokOAuth({ code, state }) {
 
 export async function getTikTokConnection() {
   const connection = await readConnection();
+  connectedCache = !!connection;
   return connection ? publicConnection(connection.tokens) : { connected: false };
 }
 
