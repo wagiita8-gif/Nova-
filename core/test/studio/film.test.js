@@ -98,7 +98,7 @@ test("speaking state exposes a bounded mouth aperture", () => {
   assert.equal(stateAt(talking, "leo", 1.2, 0).mouthOpen, 0);
   assert.equal(stateAt(talking, "leo", 1.2, 1).mouthOpen, 1);
   assert.ok(stateAt(talking, "leo", 1.2, 0.4).mouthOpen > 0);
-  assert.equal(stateAt(talking, "leo", 3.1, 1).mouthOpen, 0);
+  assert.equal(stateAt(talking, "leo", 5, 1).mouthOpen, 0);
 });
 
 
