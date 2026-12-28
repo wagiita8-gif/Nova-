@@ -1,6 +1,6 @@
 // AI creation: scene plan and rewrite (configured chat provider), visuals (Cloudflare), narration (Gemini TTS).
 // Owner only: these routes are not in MEMBER_ROUTES, because they spend the owner's API quota.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export const TTS_MODEL = "gemini-3.8-flash-tts";
 const bad = (m, s = 400) => Object.assign(new Error(m), { statusCode: s });
@@ -57,7 +57,10 @@ function planningReady(env) {
 
 export function createCreator({ db, chat, images, env = process.env, fetchImpl = globalThis.fetch }) {
   let ready;
-  const ensure = () => (ready ||= db.query("create table if not exists nova_narrations (id text primary key, owner_id text not null, rate integer not null, data bytea not null, created_at timestamptz not null default now())").catch((e) => { ready = null; throw e; }));
+  const ensure = () => (ready ||= Promise.all([
+    db.query("create table if not exists nova_narrations (id text primary key, owner_id text not null, rate integer not null, data bytea not null, created_at timestamptz not null default now())"),
+    db.query("create table if not exists nova_narration_cache (owner_id text not null, cache_key text not null, narration_id text not null, created_at timestamptz not null default now(), primary key(owner_id, cache_key))"),
+  ]).catch((e) => { ready = null; throw e; }));
   const ask = async (instruction) => parsePlan(await chat([{ role: "user", content: instruction }], {
     system: 'You write short videos. Reply with JSON only: {"title":"","concept":"","scenes":[{"narration":"","caption":"","visualPrompt":"","seconds":5}]}. Narration is spoken text of at most 30 words. Caption is at most 10 words. visualPrompt describes one picture with no text in it, and repeats character and style details so scenes look consistent. Do not invent facts, quotes or statistics.',
   }));
@@ -88,18 +91,27 @@ export function createCreator({ db, chat, images, env = process.env, fetchImpl =
       if (!key) throw bad("Narration needs GEMINI_API_KEY on the backend.", 503);
       if (!str(text, 250)) throw bad("Write the narration first.");
       const model = env.NOVA_TTS_MODEL || TTS_MODEL;
+      await ensure();
+      const spokenText = str(text, 250);
+      const selectedVoice = str(voice, 40) || "Kore";
+      const cacheKey = createHash("sha256").update(`${model}\\0${selectedVoice}\\0${spokenText}`).digest("hex");
+      const cached = await db.query("select narration_id from nova_narration_cache where owner_id=$1 and cache_key=$2", [uid, cacheKey]);
+      if (cached.rows[0]) {
+        const existing = await db.query("select id,rate,data from nova_narrations where id=$1 and owner_id=$2", [cached.rows[0].narration_id, uid]);
+        if (existing.rows[0]) return { audioId: existing.rows[0].id, seconds: Math.round((Buffer.from(existing.rows[0].data).length / 2 / existing.rows[0].rate) * 10) / 10, cached: true };
+      }
       const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, signal: AbortSignal.timeout(60_000),
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: str(text, 250) }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: str(voice, 40) || "Kore" } } } } }),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: spokenText }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: selectedVoice } } } } }),
       });
       const data = await res.json().catch(() => ({}));
       const part = data?.candidates?.[0]?.content?.parts?.find((p) => p.inlineData)?.inlineData;
       if (!res.ok || !part) throw bad(`Narration failed: ${data?.error?.message || `HTTP ${res.status}`}`, res.status === 429 ? 429 : 502);
       const { rate, pcm } = toPcm(Buffer.from(part.data, "base64"), part.mimeType);
-      await ensure();
       const id = randomUUID();
       await db.query("insert into nova_narrations(id,owner_id,rate,data) values($1,$2,$3,$4)", [id, uid, rate, pcm]);
-      return { audioId: id, seconds: Math.round((pcm.length / 2 / rate) * 10) / 10 };
+      await db.query("insert into nova_narration_cache(owner_id,cache_key,narration_id) values($1,$2,$3) on conflict(owner_id,cache_key) do nothing", [uid, cacheKey, id]);
+      return { audioId: id, seconds: Math.round((pcm.length / 2 / rate) * 10) / 10, cached: false };
     },
     async audio(id, uid = "owner") {
       await ensure();
