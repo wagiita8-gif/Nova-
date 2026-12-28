@@ -6,7 +6,11 @@ export function MemberQueue({ call, setNotice }) {
   const [items, setItems] = useState([]);
   const [title, setTitle] = useState("");
   const [caption, setCaption] = useState("");
-  const [selected, setSelected] = useState(["facebook"]);
+  const [selected, setSelected] = useState(["tiktok"]);
+  const [videoFile, setVideoFile] = useState(null);
+  const [uploadId, setUploadId] = useState("");
+  const [privacy, setPrivacy] = useState("SELF_ONLY");
+  const [consent, setConsent] = useState({});
   const [busy, setBusy] = useState(false);
 
   const refresh = () => call("/api/member/queue").then(setItems).catch((error) => setNotice(error.message));
@@ -16,12 +20,27 @@ export function MemberQueue({ call, setNotice }) {
     current.includes(platform) ? current.filter((item) => item !== platform) : [...current, platform]
   );
 
+  const chooseVideo = async (file) => {
+    setVideoFile(file || null);
+    setUploadId("");
+    if (!file) return;
+    if (!["video/mp4", "video/quicktime"].includes(file.type)) { setNotice("Choose an MP4 or MOV video."); setVideoFile(null); return; }
+    if (file.size > 50 * 1024 * 1024) { setNotice("Video uploads are limited to 50 MB."); setVideoFile(null); return; }
+    setBusy(true);
+    try {
+      const result = await call("/api/member/queue/video-upload", "POST", file);
+      setUploadId(result.uploadId);
+      setNotice("Video uploaded privately. Save it with your draft to continue.");
+    } catch (error) { setVideoFile(null); setNotice(error.message); }
+    finally { setBusy(false); }
+  };
+
   const create = async (event) => {
     event.preventDefault();
     setBusy(true);
     try {
-      await call("/api/member/queue", "POST", { title, caption, platforms: selected });
-      setTitle(""); setCaption("");
+      await call("/api/member/queue", "POST", { title, caption, platforms: selected, ...(uploadId ? { videoUploadId: uploadId } : {}) });
+      setTitle(""); setCaption(""); setVideoFile(null); setUploadId("");
       await refresh();
       setNotice("Your draft is saved in your private workspace.");
     } catch (error) { setNotice(error.message); }
@@ -30,28 +49,48 @@ export function MemberQueue({ call, setNotice }) {
 
   const approve = async (id) => {
     setBusy(true);
-    try { await call("/api/member/queue/" + id + "/approve", "POST", {}); await refresh(); setNotice("Draft approved in your workspace. Publishing is not enabled yet."); }
+    try { await call("/api/member/queue/" + id + "/approve", "POST", {}); await refresh(); setNotice("Draft approved. It has not been published."); }
     catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
   };
 
+  const publishTikTok = async (item) => {
+    if (!consent[item.id]) { setNotice("Confirm that you reviewed this video and caption before publishing."); return; }
+    if (!window.confirm("Send this video and caption to the TikTok account connected to your workspace?")) return;
+    setBusy(true);
+    try {
+      const result = await call("/api/member/queue/" + item.id + "/publish/tiktok", "POST", { consent: true, privacyLevel: privacy });
+      await refresh();
+      setNotice(result.result?.note || "TikTok accepted the publishing request. Check the status before retrying.");
+    } catch (error) { setNotice(error.message); await refresh(); }
+    finally { setBusy(false); }
+  };
+
   return <section className="member-queue">
-    <div className="member-queue-heading"><div><h2>My drafts</h2><p>Private to your account · not published</p></div><button type="button" onClick={refresh}>Refresh</button></div>
+    <div className="member-queue-heading"><div><h2>My drafts</h2><p>Private to your account · independent from the owner's queue</p></div><button type="button" onClick={refresh}>Refresh</button></div>
     <form className="member-draft-form" onSubmit={create}>
       <label>Post title<input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={180} required placeholder="Give your draft a title" /></label>
       <label>Caption<textarea value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={5000} required placeholder="Write your post caption…" rows={4} /></label>
       <fieldset><legend>Intended platforms</legend>{OPTIONS.map((platform) => <label key={platform}><input type="checkbox" checked={selected.includes(platform)} onChange={() => togglePlatform(platform)} />{platform}</label>)}</fieldset>
-      <button type="submit" disabled={busy || !selected.length}>{busy ? "Saving…" : "Save private draft"}</button>
+      <label>Video attachment (MP4 or MOV, up to 50 MB)<input type="file" accept="video/mp4,video/quicktime" onChange={(event) => chooseVideo(event.target.files?.[0])} /></label>
+      {videoFile && <small>{videoFile.name} · {uploadId ? "Uploaded privately" : "Uploading…"}</small>}
+      <button type="submit" disabled={busy || !selected.length || !!videoFile && !uploadId}>{busy ? "Working…" : "Save private draft"}</button>
     </form>
     <div className="member-draft-list">
       {!items.length && <p>No drafts yet. Your saved drafts will appear here.</p>}
       {items.map((item) => <article className="member-draft-card" key={item.id}>
-        <div className="member-draft-meta"><strong>{item.payload.title}</strong><span>{item.status === "needs_approval" ? "Awaiting your approval" : "Approved · not published"}</span></div>
+        <div className="member-draft-meta"><strong>{item.payload.title}</strong><span>{item.status === "needs_approval" ? "Awaiting your approval" : item.status === "approved" ? "Approved · not published" : item.status === "publishing" ? "Sending to TikTok…" : item.status === "published" ? "Published" : item.status === "processing" ? "TikTok processing · verify before retrying" : item.status === "failed" ? "Publishing failed" : item.status}</span></div>
         <p>{item.payload.caption}</p>
-        <small>{(item.payload.platforms || []).join(" · ")}</small>
+        <small>{(item.payload.platforms || []).join(" · ")}{item.payload.media?.type === "video" ? " · Video attached" : ""}</small>
         {item.status === "needs_approval" && <button type="button" disabled={busy} onClick={() => approve(item.id)}>Approve draft</button>}
+        {item.status === "approved" && item.payload.media?.type === "video" && (item.payload.platforms || []).includes("tiktok") && <div className="member-publish-controls">
+          <label>Privacy<select value={privacy} onChange={(event) => setPrivacy(event.target.value)}><option value="SELF_ONLY">Only me</option><option value="MUTUAL_FOLLOW_FRIENDS">Friends</option><option value="PUBLIC_TO_EVERYONE">Everyone</option></select></label>
+          <label className="member-publish-consent"><input type="checkbox" checked={!!consent[item.id]} onChange={(event) => setConsent((current) => ({ ...current, [item.id]: event.target.checked }))} />I reviewed this video, caption and privacy setting, and authorize this post.</label>
+          <button type="button" disabled={busy || !consent[item.id]} onClick={() => publishTikTok(item)}>Publish to my TikTok</button>
+        </div>}
+        {item.publish_result?.note && <small>{item.publish_result.note}</small>}
       </article>)}
     </div>
-    <p className="member-queue-disclaimer">This is an isolated draft and approval workspace. Social account connections, scheduling and actual publishing are still being built.</p>
+    <p className="member-queue-disclaimer">Auto-approve controls draft approval only. Publishing is a separate action and requires your explicit confirmation. TikTok video publishing is available; Facebook, Instagram and YouTube member publishing are still being built. Scheduling is not enabled yet.</p>
   </section>;
 }
