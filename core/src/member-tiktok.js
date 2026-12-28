@@ -17,7 +17,7 @@ function redirectUri() {
 }
 
 async function oauthToken(fields) {
-  const response = await fetch(API + "/v2/oauth/token/", {
+  const response = await fetchImpl(API + "/v2/oauth/token/", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "Cache-Control": "no-cache" },
     body: new URLSearchParams({ client_key: required("TIKTOK_CLIENT_KEY"), client_secret: required("TIKTOK_CLIENT_SECRET"), ...fields }),
@@ -28,7 +28,7 @@ async function oauthToken(fields) {
   return data;
 }
 
-export function createMemberTikTok({ connections }) {
+export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMediaFn = getVideoMedia }) {
   async function begin(userId) {
     const state = randomBytes(32).toString("hex");
     await connections.beginState(userId, "tiktok", state);
@@ -49,7 +49,7 @@ export function createMemberTikTok({ connections }) {
     if (!code) throw Object.assign(new Error("TikTok did not return an authorization code."), { statusCode: 400 });
     const tokens = await oauthToken({ code, grant_type: "authorization_code", redirect_uri: redirectUri() });
     if (!tokens.access_token || !tokens.refresh_token || !tokens.open_id) throw new Error("TikTok returned an incomplete token response.");
-    const response = await fetch(API + "/v2/user/info/?fields=open_id,display_name,avatar_url", {
+    const response = await fetchImpl(API + "/v2/user/info/?fields=open_id,display_name,avatar_url", {
       headers: { Authorization: "Bearer " + tokens.access_token },
       signal: AbortSignal.timeout(15000),
     });
@@ -110,11 +110,11 @@ export function createMemberTikTok({ connections }) {
   async function publishVideo(userId, item, options = {}) {
     if (options.consent !== true) throw Object.assign(new Error("Confirm this exact video and caption before uploading it to TikTok."), { statusCode: 400 });
     if (!item?.id || !item.approved || !item.payload?.platforms?.includes("tiktok")) throw Object.assign(new Error("Approve a TikTok draft in your workspace before uploading."), { statusCode: 400 });
-    const media = await getVideoMedia(item.id);
+    const media = await getVideoMediaFn(item.id);
     if (!media?.data?.length) throw Object.assign(new Error("Attach an MP4 or MOV video to this draft first."), { statusCode: 400 });
     if (media.data.length > 64 * 1024 * 1024) throw Object.assign(new Error("This video exceeds TikTok's single-chunk upload limit of 64 MB."), { statusCode: 400 });
     const token = await accessToken(userId);
-    const initResponse = await fetch(API + "/v2/post/publish/inbox/video/init/", {
+    const initResponse = await fetchImpl(API + "/v2/post/publish/inbox/video/init/", {
       method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
       body: JSON.stringify({ source_info: { source: "FILE_UPLOAD", video_size: media.data.length, chunk_size: media.data.length, total_chunk_count: 1 } }),
       signal: AbortSignal.timeout(30000),
@@ -125,7 +125,7 @@ export function createMemberTikTok({ connections }) {
     }
     let upload;
     try {
-      upload = await fetch(initData.data.upload_url, {
+      upload = await fetchImpl(initData.data.upload_url, {
         method: "PUT",
         headers: { "Content-Type": media.mimeType || "video/mp4", "Content-Length": String(media.data.length), "Content-Range": "bytes 0-" + (media.data.length - 1) + "/" + media.data.length },
         body: media.data, signal: AbortSignal.timeout(120000),
@@ -151,7 +151,7 @@ export function createMemberTikTok({ connections }) {
   async function checkPublishStatus(userId, publishId) {
     if (typeof publishId !== "string" || !publishId || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });
     const token = await accessToken(userId);
-    const response = await fetch(API + "/v2/post/publish/status/fetch/", {
+    const response = await fetchImpl(API + "/v2/post/publish/status/fetch/", {
       method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
       body: JSON.stringify({ publish_id: publishId }), signal: AbortSignal.timeout(20000),
     });
