@@ -45,3 +45,52 @@ test("a successful TikTok video upload stays uncertain when status lookup fails"
   assert.match(result.note, /Check the TikTok inbox/);
   assert.equal(calls.length, 3);
 });
+
+
+test("member TikTok OAuth exchanges the code and reads the profile using injected fetch and environment", async () => {
+  const saved = [];
+  const state = "tiktok." + "a".repeat(64);
+  const verifier = "browser-verifier-value-that-is-at-least-32-characters";
+  const connections = {
+    async beginState(userId, platform, actualState, actualVerifier) {
+      assert.equal(userId, "member-oauth");
+      assert.equal(platform, "tiktok");
+      assert.equal(actualState, state);
+      assert.equal(actualVerifier, verifier);
+    },
+    async consumeState(platform, actualState, userId, actualVerifier) {
+      return platform === "tiktok" && actualState === state && userId === "member-oauth" && actualVerifier === verifier ? userId : null;
+    },
+    async saveTokens(userId, platform, tokens, metadata) { saved.push({ userId, platform, tokens, metadata }); },
+  };
+  const env = {
+    TIKTOK_CLIENT_KEY: "test-client-key",
+    TIKTOK_CLIENT_SECRET: "test-client-secret",
+    TIKTOK_REDIRECT_URI: "https://nova.example/api/platforms/tiktok/callback",
+  };
+  const calls = [];
+  const fetchImpl = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    if (String(url).includes("/v2/oauth/token/")) {
+      assert.equal(options.body.get("client_key"), env.TIKTOK_CLIENT_KEY);
+      assert.equal(options.body.get("client_secret"), env.TIKTOK_CLIENT_SECRET);
+      assert.equal(options.body.get("code"), "provider-code");
+      return { ok: true, async json() { return { access_token: "access", refresh_token: "refresh", open_id: "open-1", expires_in: 3600, refresh_expires_in: 86400, scope: "user.info.basic,video.upload" }; } };
+    }
+    if (String(url).includes("/v2/user/info/")) {
+      assert.equal(options.headers.Authorization, "Bearer access");
+      return { ok: true, async json() { return { error: { code: "ok" }, data: { user: { display_name: "Creator" } } }; } };
+    }
+    throw new Error("Unexpected TikTok request: " + url);
+  };
+  const service = createMemberTikTok({ connections, fetchImpl, env });
+  const result = await service.complete({ code: "provider-code", state, browserVerifier: verifier }, "member-oauth");
+
+  assert.equal(result.connected, true);
+  assert.equal(result.metadata.displayName, "Creator");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].userId, "member-oauth");
+  assert.equal(saved[0].tokens.accessToken, "access");
+  assert.equal(saved[0].tokens.refreshToken, "refresh");
+  assert.equal(calls.length, 2);
+});
