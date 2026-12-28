@@ -389,12 +389,12 @@ export default function App() {
   };
 
   return (
-    <div className="app">
-      <header>
-        <div><h1>NOVA</h1><small>Create, publish and reply from one place</small></div>
-        <button className={status.paused ? "go" : "stop"} onClick={async () => { try { await call(status.paused ? "/api/resume" : "/api/pause", "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>
+    <div className="app app-shell">
+      <header className="topbar">
+        <div className="brand-lockup"><span className="brand-mark">N</span><div><h1>NOVA</h1><small>AI OPERATIONS STUDIO</small></div></div>
+        <div className="topbar-actions"><span className={`system-pill ${status.paused ? "paused" : "active"}`}><i />{status.paused ? "Publishing paused" : "Systems operational"}</span><button className={status.paused ? "go" : "pause-control"} onClick={async () => { try { await call(status.paused ? "/api/resume" : "/api/pause", "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>
           {status.paused ? "Resume publishing" : "Pause publishing"}
-        </button>
+        </button></div>
       </header>
 
       <details className="auth-panel">
@@ -411,16 +411,33 @@ export default function App() {
         Auto-approve generated content and schedule it (publishes at the configured time)
       </label>
 
-      <nav>
-        {["queue", "compose", "studio", "schedule", "tasks", "chat", "inbox", "comments", "history", "connections", "log"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+      <nav className="sidebar" aria-label="Main navigation">
+        <div className="nav-caption">WORKSPACE</div>
+        {[
+          ["queue", "◈", "Overview"], ["compose", "＋", "Create"], ["studio", "▧", "Studio"], ["schedule", "◷", "Schedule"],
+          ["tasks", "☷", "Tasks"], ["chat", "✳", "NOVA chat"]
+        ].map(([key, icon, label]) => <button key={key} data-icon={icon} className={tab === key ? "on" : ""} onClick={() => setTab(key)}><span className="nav-icon">{icon}</span><span>{label}</span></button>)}
+        <div className="nav-caption nav-caption-secondary">COMMUNICATION</div>
+        {[
+          ["inbox", "▤", "Inbox"], ["comments", "◎", "Comments"], ["history", "↺", "History"],
+          ["connections", "⌘", "Connections"], ["log", "≡", "Activity log"]
+        ].map(([key, icon, label]) => <button key={key} data-icon={icon} className={tab === key ? "on" : ""} onClick={() => setTab(key)}><span className="nav-icon">{icon}</span><span>{label}</span></button>)}
+        <div className="sidebar-footer"><span className="footer-orb">✳</span><div><b>NOVA CORE</b><small>Always learning. Always moving.</small></div></div>
       </nav>
 
+      <main className="workspace">
       {tab === "studio" && <section><Studio call={call} setNotice={setNotice} /></section>}
 
       {tab === "compose" && <section><Composer call={call} setNotice={setNotice} onCreated={refresh} /></section>}
 
-      {tab === "queue" && <section>
-        <div className="row"><input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="What should NOVA create?" /><button onClick={generate} disabled={busy}>{busy ? "Thinking…" : "Generate idea"}</button></div>
+      {tab === "queue" && <section className="overview-section">
+        <div className="page-heading"><div><span className="eyebrow">COMMAND CENTER / OVERVIEW</span><h2>Your content engine.</h2><p>One place to create, coordinate and publish everything.</p></div><span className="date-stamp">{new Date().toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})}</span></div>
+        <div className="metric-grid">
+          <div className="metric-card"><span>IN THE PIPELINE</span><strong>{queue.length}</strong><small>All queued content</small></div>
+          <div className="metric-card"><span>NEEDS ATTENTION</span><strong>{queue.filter((item) => ["pending","failed"].includes(item.status)).length}</strong><small>Review or resolve</small></div>
+          <div className="metric-card"><span>PUBLISHED</span><strong>{queue.filter((item) => item.status === "posted").length}</strong><small>Successfully posted</small></div>
+        </div>
+        <div className="create-strip"><div><span className="eyebrow">QUICK CREATE</span><b>What are we making today?</b><small>Give NOVA a topic. It will take it from idea to queue.</small></div><div className="create-input"><input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && generate()} placeholder="e.g. A 3-part story about…" /><button className="go" onClick={generate} disabled={busy}>{busy ? "Working…" : "✳ Generate"}</button></div></div>
         {queue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
           {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
@@ -552,6 +569,7 @@ export default function App() {
       </section>}
 
       {tab === "log" && <section>{log.map((l, i) => <div className="card" key={i}><b>{l.type}</b><small className="line">{new Date(l.time).toLocaleString()}</small><pre>{JSON.stringify(l.details, null, 2)}</pre></div>)}</section>}
+      </main>
     </div>
   );
 }
