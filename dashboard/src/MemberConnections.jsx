@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const PLATFORMS = [
   { id: "facebook", label: "Facebook Page", detail: "Connect a Page you manage. Personal profile posting is not supported." },
@@ -12,12 +12,31 @@ export function MemberConnections({ call, setNotice }) {
   const [busy, setBusy] = useState("");
 
   const refresh = useCallback(() => call("/api/member/connections").then(setConnections).catch((error) => setNotice(error.message)), [call, setNotice]);
+  const completionStarted = useRef(false);
   useEffect(() => {
     refresh();
     const params = new URLSearchParams(location.search);
-    const completed = PLATFORMS.find((platform) => params.get("member_" + platform.id) === "connected");
-    if (completed) {
-      setNotice(completed.label + " connected to your private NOVA workspace.");
+    const platform = params.get("member_oauth");
+    const code = params.get("code");
+    const state = params.get("state");
+    if (platform && PLATFORMS.some((item) => item.id === platform) && !completionStarted.current) {
+      completionStarted.current = true;
+      history.replaceState({}, "", location.pathname);
+      const storageKey = "nova_oauth_verifier_" + platform;
+      const browserVerifier = sessionStorage.getItem(storageKey);
+      sessionStorage.removeItem(storageKey);
+      if (!browserVerifier || !code || !state) {
+        setNotice("NOVA could not verify this connection in the browser that started it. Please connect again from this device.");
+        return;
+      }
+      call("/api/member/platforms/" + platform + "/complete", "POST", { code, state, browserVerifier })
+        .then(() => { setNotice(PLATFORMS.find((item) => item.id === platform).label + " connected to your private NOVA workspace."); refresh(); })
+        .catch((error) => setNotice(error.message));
+      return;
+    }
+    const legacy = PLATFORMS.find((item) => params.get("member_" + item.id) === "connected");
+    if (legacy) {
+      setNotice(legacy.label + " connected to your private NOVA workspace.");
       history.replaceState({}, "", location.pathname);
       refresh();
     }
@@ -26,9 +45,13 @@ export function MemberConnections({ call, setNotice }) {
   const connect = async (platform) => {
     setBusy(platform);
     try {
-      const result = await call("/api/member/platforms/" + platform + "/connect", "POST", {});
+      const bytes = new Uint8Array(32);
+      window.crypto.getRandomValues(bytes);
+      const browserVerifier = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      sessionStorage.setItem("nova_oauth_verifier_" + platform, browserVerifier);
+      const result = await call("/api/member/platforms/" + platform + "/connect", "POST", { browserVerifier });
       location.assign(result.url);
-    } catch (error) { setNotice(error.message); setBusy(""); }
+    } catch (error) { sessionStorage.removeItem("nova_oauth_verifier_" + platform); setNotice(error.message); setBusy(""); }
   };
 
   const disconnect = async (platform) => {
