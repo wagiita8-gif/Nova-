@@ -25,10 +25,10 @@ export function createMemberSocial({ connections, env = process.env }) {
   const metaRedirect = () => required(env, "META_MEMBER_REDIRECT_URI");
   const googleRedirect = () => required(env, "YOUTUBE_MEMBER_REDIRECT_URI");
 
-  async function beginMeta(userId, platform) {
+  async function beginMeta(userId, platform, browserVerifier) {
     if (!["facebook", "instagram"].includes(platform)) throw Object.assign(new Error("Unsupported Meta platform."), { statusCode: 400 });
     const state = platform + "." + cryptoState();
-    await connections.beginState(userId, platform, state);
+    await connections.beginState(userId, platform, state, browserVerifier);
     const scopes = platform === "facebook"
       ? ["pages_show_list", "pages_read_engagement", "pages_manage_posts"]
       : ["pages_show_list", "pages_read_engagement", "instagram_basic", "instagram_content_publish"];
@@ -43,9 +43,9 @@ export function createMemberSocial({ connections, env = process.env }) {
     return { url: url.toString() };
   }
 
-  async function completeMeta({ code, state }, platform) {
-    const userId = await connections.consumeState(platform, state);
-    if (!userId) return null;
+  async function completeMeta({ code, state, browserVerifier }, platform, userId) {
+    const confirmedUserId = await connections.consumeState(platform, state, userId, browserVerifier);
+    if (!confirmedUserId) return null;
     if (!code) throw Object.assign(new Error("Meta did not return an authorization code."), { statusCode: 400 });
     const tokenUrl = new URL(GRAPH + "/" + graphVersion + "/oauth/access_token");
     tokenUrl.search = new URLSearchParams({
@@ -100,9 +100,9 @@ export function createMemberSocial({ connections, env = process.env }) {
     return { userId, platform, connected: true, metadata };
   }
 
-  async function beginYouTube(userId) {
+  async function beginYouTube(userId, browserVerifier) {
     const state = "youtube." + cryptoState();
-    await connections.beginState(userId, "youtube", state);
+    await connections.beginState(userId, "youtube", state, browserVerifier);
     const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     url.search = new URLSearchParams({
       client_id: required(env, "YOUTUBE_CLIENT_ID"),
@@ -117,9 +117,9 @@ export function createMemberSocial({ connections, env = process.env }) {
     return { url: url.toString() };
   }
 
-  async function completeYouTube({ code, state }) {
-    const userId = await connections.consumeState("youtube", state);
-    if (!userId) return null;
+  async function completeYouTube({ code, state, browserVerifier }, userId) {
+    const confirmedUserId = await connections.consumeState("youtube", state, userId, browserVerifier);
+    if (!confirmedUserId) return null;
     if (!code) throw Object.assign(new Error("Google did not return an authorization code."), { statusCode: 400 });
     const form = new URLSearchParams({
       code,
