@@ -20,11 +20,13 @@ const DEFAULTS = {
 let autonomousLibrary = null;
 let autonomousVideos = null;
 let autonomousGraphicRenderer = renderTemplate;
+let autonomousFilmRenderer = null;
 
-export function setAutonomousLibrary(library, videos = null, graphicRenderer = renderTemplate) {
+export function setAutonomousLibrary(library, videos = null, graphicRenderer = renderTemplate, filmRenderer = null) {
   autonomousLibrary = library || null;
   autonomousVideos = videos || null;
   autonomousGraphicRenderer = typeof graphicRenderer === "function" ? graphicRenderer : renderTemplate;
+  autonomousFilmRenderer = typeof filmRenderer === "function" ? filmRenderer : null;
 }
 
 function imageRelevance(asset, idea) {
@@ -69,38 +71,51 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     await logEvent("autonomous_native_graphic_failed", { itemId: item.id, platform, error: graphicError.message });
   }
 
-  // NOVA can turn its own graphic plus other relevant approved assets into a
-  // short video with original synthesized music.
-  if (autonomousVideos && nativeAsset && ranked.length >= 1 && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
-    try {
-      await autonomousVideos.assertReady();
-      const selected = [nativeAsset, ...ranked.slice(0, 3).map((entry) => entry.asset)];
-      const job = await autonomousVideos.create({
-        assetIds: selected.map((asset) => asset.id),
-        secondsEach: 3,
-        title: idea.title,
-        music: true,
-      });
-      let video = null;
-      for (let attempt = 0; attempt < 90; attempt++) {
-        const status = (await autonomousVideos.list()).find((entry) => entry.id === job.id);
-        if (status?.status === "ready") { video = await autonomousVideos.file(job.id); break; }
-        if (status?.status === "failed") throw new Error(status.error || "NOVA video rendering failed.");
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+  // Prefer NOVA's character-animation film engine. If free-tier voice generation
+  // is unavailable or the film cannot render, fall back to NOVA's local slideshow
+  // renderer rather than buying a provider or silently dropping the visual.
+  if (nativeAsset && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+    let video = null;
+    let videoSource = null;
+    if (autonomousFilmRenderer) {
+      try {
+        video = await autonomousFilmRenderer(idea);
+        if (video?.video) videoSource = "nova-character-studio";
+      } catch (filmError) {
+        await logEvent("autonomous_character_film_failed", { itemId: item.id, platform, error: filmError.message });
       }
-      if (video?.video) {
-        const encoded = video.video.replace(/^data:video\/mp4;base64,/, "");
-        const data = Buffer.from(encoded, "base64");
-        if (!data.length) throw new Error("The rendered video was empty.");
-        const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(idea.title || "nova-post").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
-        const stored = await consumeVideoUpload(upload.uploadId, item.id);
-        await queue.update(item.id, { media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size } });
-        await logEvent("autonomous_library_video_attached", { itemId: item.id, assetIds: selected.map((asset) => asset.id), platform, music: "nova-original-synth" });
-        return true;
+    }
+    if (!videoSource && autonomousVideos) {
+      try {
+        await autonomousVideos.assertReady();
+        const selectedAssets = [nativeAsset, ...ranked.slice(0, 3).map((entry) => entry.asset)];
+        const job = await autonomousVideos.create({
+          assetIds: selectedAssets.map((asset) => asset.id),
+          secondsEach: 3,
+          title: idea.title,
+          music: true,
+        });
+        for (let attempt = 0; attempt < 90; attempt++) {
+          const status = (await autonomousVideos.list()).find((entry) => entry.id === job.id);
+          if (status?.status === "ready") { video = await autonomousVideos.file(job.id); break; }
+          if (status?.status === "failed") throw new Error(status.error || "NOVA video rendering failed.");
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        if (video?.video) videoSource = "nova-local-slideshow";
+        else throw new Error("Local video rendering did not finish within 90 seconds.");
+      } catch (videoError) {
+        await logEvent("autonomous_library_video_failed", { itemId: item.id, platform, error: videoError.message });
       }
-      throw new Error("Video rendering did not finish within 90 seconds.");
-    } catch (videoError) {
-      await logEvent("autonomous_library_video_failed", { itemId: item.id, platform, error: videoError.message });
+    }
+    if (video?.video) {
+      const encoded = video.video.replace(/^data:video\/mp4;base64,/, "");
+      const data = Buffer.from(encoded, "base64");
+      if (!data.length) throw new Error("The rendered video was empty.");
+      const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(idea.title || "nova-post").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
+      const stored = await consumeVideoUpload(upload.uploadId, item.id);
+      await queue.update(item.id, { media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size } });
+      await logEvent("autonomous_library_video_attached", { itemId: item.id, assetId: nativeAsset.id, platform, source: videoSource });
+      return true;
     }
   }
 
