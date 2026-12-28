@@ -207,6 +207,14 @@ app.post("/api/member/queue/:id/publish/tiktok", syncLimit, route(async (req, re
     throw error;
   }
 }));
+app.post("/api/member/queue/:id/publish/tiktok/status", syncLimit, route(async (req, res) => {
+  const item = await memberWorkspace.getQueueItem(req.userId, req.params.id);
+  const publishId = item?.publish_result?.publishId;
+  if (!publishId) return res.status(404).json({ error: "No TikTok publishing record exists for this draft." });
+  const result = await memberTikTok.checkPublishStatus(req.userId, publishId);
+  const updated = await memberWorkspace.refreshPublishResult(req.userId, item.id, result);
+  res.json({ item: updated, result });
+}));
 app.get("/api/member/connections", route(async (req, res) => res.json(await memberConnections.list(req.userId))));
 app.delete("/api/member/connections/:platform", route(async (req, res) => res.json(await memberConnections.disconnect(req.userId, req.params.platform))));
 app.get("/api/member/platforms/tiktok/status", route(async (req, res) => res.json(await memberTikTok.status(req.userId))));
