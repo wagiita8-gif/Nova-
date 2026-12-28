@@ -89,6 +89,8 @@ export function createMemberConnections({ db, env = process.env, now = () => Dat
   async function disconnect(userId, platform) {
     if (!userId || !SUPPORTED.has(platform)) throw Object.assign(new Error("A valid member and platform are required."), { statusCode: 400 });
     await ensure();
+    // Cancel any outstanding authorization attempt for this member/platform as part of disconnect.
+    await db.query("delete from nova_member_oauth_states where user_id=$1 and platform=$2", [userId, platform]);
     const result = await db.query("delete from nova_member_platform_connections where user_id=$1 and platform=$2", [userId, platform]);
     return { platform, disconnected: result.rowCount > 0 };
   }
