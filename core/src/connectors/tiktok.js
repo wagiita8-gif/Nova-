@@ -92,6 +92,7 @@ async function saveTokens(tokens, profile = {}) {
     avatarUrl: profile.avatar_url || profile.avatarUrl || null
   };
   await save(CONNECTION_KEY, { encrypted: seal(payload), connectedAt: now });
+  connectedCache = true;
   return publicConnection(payload);
 }
 
