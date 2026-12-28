@@ -18,6 +18,7 @@ jobs:
         working-directory: core
         run: |
           npm install
+          npm test
           for file in src/*.js src/platforms/*.js src/connectors/*.js; do node --check "$file"; done
       - name: Install and build dashboard
         working-directory: dashboard

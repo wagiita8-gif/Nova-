@@ -17,7 +17,7 @@ test("narration sends the voice correctly and stores exactly the samples that ca
   const wav = toneWav(440, 1.5);
   let url, body, stored;
   const c = createCreator({
-    db: { query: async (sql, a) => { if (sql.startsWith("insert")) stored = a; return { rows: [] }; } },
+    db: { query: async (sql, a) => { if (sql.startsWith("insert into nova_narrations(")) stored = a; return { rows: [] }; } },
     env: { GEMINI_API_KEY: "x" },
     fetchImpl: async (u, o) => { url = u; body = JSON.parse(o.body); return reply(wav); },
   });
