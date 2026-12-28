@@ -77,6 +77,7 @@ const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 
 const aiLimit = createRateLimiter({ windowMs: 60_000, max: 30 }); // routes that spend AI quota or money
 const syncLimit = createRateLimiter({ windowMs: 60_000, max: 10 }); // routes that spend Facebook API quota
+const oauthLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 12 }); // member OAuth initiation
 
 async function publish(item) { return approveAndSchedule(item); }
 
@@ -220,10 +221,10 @@ app.post("/api/member/queue/:id/publish/tiktok/status", syncLimit, route(async (
 app.get("/api/member/connections", route(async (req, res) => res.json(await memberConnections.list(req.userId))));
 app.delete("/api/member/connections/:platform", route(async (req, res) => res.json(await memberConnections.disconnect(req.userId, req.params.platform))));
 app.get("/api/member/platforms/tiktok/status", route(async (req, res) => res.json(await memberTikTok.status(req.userId))));
-app.post("/api/member/platforms/tiktok/connect", route(async (req, res) => res.json(await memberTikTok.begin(req.userId))));
-app.post("/api/member/platforms/facebook/connect", route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "facebook"))));
-app.post("/api/member/platforms/instagram/connect", route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "instagram"))));
-app.post("/api/member/platforms/youtube/connect", route(async (req, res) => res.json(await memberSocial.beginYouTube(req.userId))));
+app.post("/api/member/platforms/tiktok/connect", oauthLimit, route(async (req, res) => res.json(await memberTikTok.begin(req.userId))));
+app.post("/api/member/platforms/facebook/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "facebook"))));
+app.post("/api/member/platforms/instagram/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "instagram"))));
+app.post("/api/member/platforms/youtube/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginYouTube(req.userId))));
 app.get("/api/member/platforms/meta/callback", route(async (req, res) => {
   if (req.query.error) return res.status(400).send("Meta authorization was not completed. Return to NOVA and try again.");
   const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
