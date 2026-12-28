@@ -123,7 +123,7 @@ app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
 }));
 const studioDb = { query: dbQuery };
 const studioLibrary = createLibrary({ db: studioDb, saveMedia: saveMediaForStudio });
-setAutonomousLibrary(studioLibrary);
+setAutonomousLibrary(studioLibrary, studioVideos);
 const studioStory = createStoryStore({ db: studioDb });
 const studioProviders = createProviderRegistry();
 const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
