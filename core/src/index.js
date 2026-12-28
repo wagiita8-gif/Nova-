@@ -145,11 +145,28 @@ const studioProviders = createProviderRegistry();
 const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
 const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
 const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
-setAutonomousLibrary(studioLibrary, studioVideos);
 const studioUserImages = createUserImages({ db: studioDb, sharp });
 const studioCreator = createCreator({ db: studioDb, chat: chatWithHistory, images: studioImages });
 const studioFilms = createFilms({ db: studioDb, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer(),
   narrate: (args, uid) => studioCreator.narrate(args, uid), audio: (id, uid) => studioCreator.audio(id, uid) });
+
+// Autonomous content can now use the same character-animation renderer exposed in Studio.
+// All rendering stays local in FFmpeg; voice generation uses the configured free-tier engine.
+async function renderAutonomousFilm(idea) {
+  const topic = [idea.title, idea.caption, idea.description].filter(Boolean).join(". ").slice(0, 1600);
+  const film = await directFilm(`Create a concise 9:16 social video about: ${topic}. Aim for roughly 30 seconds, with a clear hook, useful middle and memorable ending. Keep dialogue natural and platform-appropriate.`);
+  const saved = await studioFilms.save(film, "owner");
+  const job = await studioFilms.render(saved.id, "owner", { includeVoices: true });
+  const deadline = Date.now() + 14 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const status = (await studioVideos.list("owner")).find((entry) => entry.id === job.id);
+    if (status?.status === "ready") return await studioVideos.file(job.id, "owner");
+    if (status?.status === "failed") throw new Error(status.error || "Character animation render failed.");
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+  }
+  throw new Error("Character animation render exceeded its 14-minute worker window.");
+}
+setAutonomousLibrary(studioLibrary, studioVideos, undefined, renderAutonomousFilm);
 ensureFonts(); // captions use the bundled Inter font
 const studioProjects = createProjects({ narration: studioCreator.audio, userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
 const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
