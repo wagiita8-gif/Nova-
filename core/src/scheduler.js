@@ -206,10 +206,15 @@ async function prepareContentHorizon() {
             }
           }
         }
-        if (platform === "instagram" && !(await queue.get(item.id))?.media) {
-          // Never auto-publish an Instagram text-only item after image generation is unavailable or fails.
+        if (["facebook", "instagram"].includes(platform) && !(await queue.get(item.id))?.media) {
+          // The autonomous pipeline promises a matched visual; never silently downgrade to text-only.
           autoApproved = false;
-          await queue.update(item.id, { approved: false, status: "pending" });
+          await queue.update(item.id, {
+            approved: false,
+            status: "pending",
+            reviewNote: "A relevant approved image or video is needed before this autonomous post can be scheduled.",
+          });
+          await logEvent("autonomous_media_required", { itemId: item.id, platform });
         }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
