@@ -36,6 +36,8 @@ export function createMemberConnections({ db, env = process.env, now = () => Dat
       throw Object.assign(new Error("A valid member, platform and secure OAuth state are required."), { statusCode: 400 });
     }
     await ensure();
+    // Keep the one-time state table bounded while retaining consumed states briefly for replay protection.
+    await db.query("delete from nova_member_oauth_states where expires_at <= now() or (consumed_at is not null and consumed_at < now() - interval '1 day')");
     await db.query(
       "insert into nova_member_oauth_states(state_hash,user_id,platform,expires_at) values($1,$2,$3,to_timestamp($4 / 1000.0))",
       [hashState(state), userId, platform, now() + Math.min(Math.max(ttlMs, 60_000), 15 * 60_000)]
