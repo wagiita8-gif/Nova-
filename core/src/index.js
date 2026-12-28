@@ -123,12 +123,12 @@ app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
 }));
 const studioDb = { query: dbQuery };
 const studioLibrary = createLibrary({ db: studioDb, saveMedia: saveMediaForStudio });
-setAutonomousLibrary(studioLibrary, studioVideos);
 const studioStory = createStoryStore({ db: studioDb });
 const studioProviders = createProviderRegistry();
 const studioStoryAI = createStoryAI({ generate: (messages, opts = {}) => chatWithHistory(messages, { system: opts.system }) });
 const studioImages = createImageService({ provider: studioProviders.image.cloudflare, library: studioLibrary, reserveDaily: reserveDailyImage, logEvent });
 const studioVideos = createVideos({ db: studioDb, library: studioLibrary, sharp, resolveFfmpeg, isVerified: async () => (await kvLoad("studio_ffmpeg_diag", null))?.verdict?.status === "verified" });
+setAutonomousLibrary(studioLibrary, studioVideos);
 const studioUserImages = createUserImages({ db: studioDb, sharp });
 const studioCreator = createCreator({ db: studioDb, chat: chatWithHistory, images: studioImages });
 const studioFilms = createFilms({ db: studioDb, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer(),
