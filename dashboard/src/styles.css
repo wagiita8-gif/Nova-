@@ -306,3 +306,18 @@ a { color:#b5a9ff; }
 .member-auto-approve span{display:grid;gap:4px}
 .member-auto-approve small,.member-preferences .muted{color:var(--muted,#aaa);line-height:1.5}
 .member-preferences .muted{margin:12px 0 0;font-size:.85rem}
+
+
+.member-queue{display:grid;gap:16px;margin:20px 0}
+.member-queue-heading,.member-draft-meta{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.member-queue-heading h2{margin:0}.member-queue-heading p,.member-queue-disclaimer{margin:4px 0 0;color:var(--muted,#aaa);font-size:.88rem;line-height:1.5}
+.member-draft-form,.member-draft-card{display:grid;gap:12px;padding:16px;border:1px solid var(--border,#333);border-radius:14px;background:var(--panel,#171717)}
+.member-draft-form>label{display:grid;gap:6px}
+.member-draft-form input:not([type=checkbox]),.member-draft-form textarea{width:100%;box-sizing:border-box}
+.member-draft-form fieldset{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--border,#444);border-radius:10px}
+.member-draft-form fieldset label{display:flex;align-items:center;gap:6px;text-transform:capitalize}
+.member-draft-list{display:grid;gap:10px}
+.member-draft-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.member-draft-card small,.member-draft-meta span{color:var(--muted,#aaa);font-size:.82rem}
+.member-draft-meta{align-items:flex-start;flex-wrap:wrap}
+.member-draft-card button{justify-self:start}
