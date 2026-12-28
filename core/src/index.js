@@ -106,7 +106,7 @@ app.get("/api/platforms/tiktok/callback", route(async (req, res) => {
   if (req.query.error) return res.status(400).send("TikTok authorization was not completed. You can close this page and try again in NOVA.");
   await completeTikTokOAuth({ code: String(req.query.code || ""), state: String(req.query.state || "") });
   const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
-  res.redirect(303, dashboard ? `${dashboard.replace(/\\/$/, "")}/?tiktok=connected` : "/");
+  res.redirect(303, dashboard ? `${dashboard.replace(/\/$/, "")}/?tiktok=connected` : "/");
 }));
 app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.json(await queryTikTokCreatorInfo())));
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
