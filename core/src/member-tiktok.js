@@ -157,5 +157,20 @@ export function createMemberTikTok({ connections }) {
     return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: current, note: "TikTok accepted the video. Processing may continue; check TikTok before attempting another upload." };
   }
 
-  return { begin, complete, status, accessToken, publishVideo };
+  async function checkPublishStatus(userId, publishId) {
+    if (typeof publishId !== "string" || !publishId || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });
+    const token = await accessToken(userId);
+    const response = await fetch(API + "/v2/post/publish/status/fetch/", {
+      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
+      body: JSON.stringify({ publish_id: publishId }), signal: AbortSignal.timeout(20000),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || data.error?.code !== "ok") throw Object.assign(new Error(data.error?.message || "TikTok status check failed."), { statusCode: 502 });
+    const status = data.data?.status || "PROCESSING";
+    if (status === "PUBLISH_COMPLETE") return { ok: true, publishId, status, note: "TikTok confirmed publication." };
+    if (status === "FAILED") return { ok: false, permanent: true, publishId, status, note: data.data?.fail_reason || "TikTok could not publish this video." };
+    return { ok: false, uncertain: true, publishId, status, note: "TikTok is still processing this video. Do not upload it again yet." };
+  }
+
+  return { begin, complete, status, accessToken, publishVideo, checkPublishStatus };
 }
