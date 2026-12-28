@@ -138,4 +138,5 @@ test("member queue validates content and platform selection", async () => {
   await assert.rejects(workspace.createQueueItem("member-a", { title: "Missing platform", caption: "No platform" }), { statusCode: 400 });
   await assert.rejects(workspace.createQueueItem("member-a", { title: "TikTok text only", caption: "Caption", platforms: ["tiktok"] }), { statusCode: 400, message: /TikTok drafts need an attached MP4 or MOV video/ });
   await assert.rejects(workspace.createQueueItem("member-a", { title: "Bad date", caption: "Caption", platforms: ["facebook"], scheduledFor: "not-a-date" }), { statusCode: 400 });
+  await assert.rejects(workspace.createQueueItem("member-a", { title: "Future post", caption: "Caption", platforms: ["facebook"], scheduledFor: "2030-01-01T12:00:00.000Z" }), { statusCode: 400, message: /Automatic member scheduling is not enabled yet/ });
 });
