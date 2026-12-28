@@ -90,7 +90,7 @@ export async function generateIdea(topic = "anything engaging", { recent = [], f
     if (!idea) { note = "\nYour previous reply was not valid JSON in the required shape. Reply with the JSON object only."; continue; }
     const similar = findSimilar(idea, recent);
     if (similar) { note = `\nYour previous idea was too similar to an earlier post titled "${similar.title}". Choose a clearly different topic, angle and wording.`; continue; }
-    if (!idea.imagePrompt) idea.imagePrompt = `A premium social media campaign visual for NOVA AI: ${idea.title}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
+    if (!idea.imagePrompt && targetPlatform !== "github") idea.imagePrompt = `A premium social media campaign visual for NOVA AI: ${idea.title}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
     return idea;
   }
   // Never fall back to raw model output: it could be posted publicly. Fail loudly instead.
