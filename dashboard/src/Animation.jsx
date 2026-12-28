@@ -120,6 +120,9 @@ export function Animation() {
         setStatus("Preparing character voices for preview…");
         await preparePreviewAudio();
       } catch (e) { setStatus(e.message); return; }
+    } else {
+      previewClips.current = [];
+      previewKey.current = "";
     }
     setTime(startAt);
     if (includeVoices) startPreviewAudio(startAt);
