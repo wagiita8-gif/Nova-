@@ -8,7 +8,7 @@ function fakeDb() {
   return {
     async query(sql, params = []) {
       const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
-      if (normalized.startsWith("create table") || normalized.startsWith("create index")) return { rowCount: 0, rows: [] };
+      if (normalized.startsWith("create table") || normalized.startsWith("create index") || normalized.startsWith("alter table")) return { rowCount: 0, rows: [] };
       if (normalized.startsWith("insert into nova_member_preferences(user_id)")) {
         if (!preferences.has(params[0])) preferences.set(params[0], { auto_approve: true, updated_at: "initial" });
         return { rowCount: 1, rows: [] };
@@ -26,15 +26,28 @@ function fakeDb() {
         const rows = [...queue.values()].filter((row) => row.user_id === params[0]);
         return { rowCount: rows.length, rows };
       }
+      if (normalized.startsWith("select id,payload")) {
+        const row = queue.get(params[0]);
+        return { rowCount: row && row.user_id === params[1] ? 1 : 0, rows: row && row.user_id === params[1] ? [row] : [] };
+      }
       if (normalized.startsWith("insert into nova_member_queue_items")) {
-        const row = { id: params[0], user_id: params[1], payload: JSON.parse(params[2]), status: params[3], approved: params[4], scheduled_for: params[5] };
+        const row = { id: params[0], user_id: params[1], payload: JSON.parse(params[2]), status: params[3], approved: params[4], scheduled_for: params[5], publish_result: null };
         queue.set(row.id, row);
         return { rowCount: 1, rows: [row] };
       }
       if (normalized.startsWith("update nova_member_queue_items")) {
         const row = queue.get(params[0]);
-        if (!row || row.user_id !== params[1] || row.status !== "needs_approval") return { rowCount: 0, rows: [] };
-        Object.assign(row, { approved: true, status: "approved" });
+        if (!row || row.user_id !== params[1]) return { rowCount: 0, rows: [] };
+        if (normalized.includes("status='needs_approval'")) {
+          if (row.status !== "needs_approval") return { rowCount: 0, rows: [] };
+          Object.assign(row, { approved: true, status: "approved" });
+        } else if (normalized.includes("status='approved'")) {
+          if (row.status !== "approved" || !row.approved || !row.payload.platforms.includes("tiktok")) return { rowCount: 0, rows: [] };
+          row.status = "publishing";
+        } else if (normalized.includes("publish_result")) {
+          if (row.status !== "publishing" || !row.approved) return { rowCount: 0, rows: [] };
+          Object.assign(row, { status: params[2], publish_result: JSON.parse(params[3]) });
+        }
         return { rowCount: 1, rows: [row] };
       }
       throw new Error("Unexpected SQL: " + normalized);
@@ -69,6 +82,18 @@ test("member queue items are isolated and respect each member's approval prefere
   assert.equal((await workspace.listQueue("member-b")).length, 0);
   await assert.rejects(workspace.approveQueueItem("member-b", item.id), { statusCode: 404 });
   assert.equal((await workspace.approveQueueItem("member-a", item.id)).status, "approved");
+});
+
+test("member publishing claims are single-use and remain scoped to the member", async () => {
+  const workspace = createMemberWorkspace({ db: fakeDb() });
+  const item = await workspace.createQueueItem("member-a", { title: "TikTok video", caption: "A caption", platforms: ["tiktok"] });
+  await assert.rejects(workspace.claimPublish("member-b", item.id), { statusCode: 409 });
+  const claimed = await workspace.claimPublish("member-a", item.id);
+  assert.equal(claimed.status, "publishing");
+  await assert.rejects(workspace.claimPublish("member-a", item.id), { statusCode: 409 });
+  const saved = await workspace.recordPublishResult("member-a", item.id, { ok: true, status: "PUBLISH_COMPLETE" });
+  assert.equal(saved.status, "published");
+  assert.equal(saved.publish_result.status, "PUBLISH_COMPLETE");
 });
 
 test("member queue validates content and platform selection", async () => {
