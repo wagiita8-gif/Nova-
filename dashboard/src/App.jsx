@@ -435,7 +435,7 @@ export default function App() {
           {i.results && Object.entries(i.results).map(([p, r]) => <small key={p} className="line">{p}: {r.ok ? "published" : r.note}</small>)}
           {i.status !== "posted" && i.status !== "rejected" && <button className="line" onClick={() => setEditingId(editingId === i.id ? "" : i.id)}>{editingId === i.id ? "Close editor" : "Edit"}</button>}
           {editingId === i.id && <EditPost item={i} call={call} timezone={schedule.timezone} setNotice={setNotice} onSaved={() => { setEditingId(""); refresh(); }} />}
-          {(i.status === "pending" || i.status === "failed") && <div className="row"><button className="go" onClick={async () => { try { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Approve & schedule</button><button onClick={async () => { try { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Reject</button></div>}
+          {!status.autoApprove && (i.status === "pending" || i.status === "failed") && <div className="row"><button className="go" onClick={async () => { try { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Approve & schedule</button><button onClick={async () => { try { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Reject</button></div>}
         </div>)}
       </section>}
 
