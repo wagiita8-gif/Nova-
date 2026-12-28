@@ -208,8 +208,8 @@ async function prepareContentHorizon() {
       if (!claimed.rowCount) continue;
       try {
         const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${targetDate.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, { ...(await buildIdeaContext()), platform });
-        const needsManualInstagramImage = platform === "instagram" && process.env.GEMINI_IMAGE_ENABLED !== "true";
-        let autoApproved = !!state.autoApprove && !needsManualInstagramImage;
+        // NOVA's own Studio graphics engine now supplies Instagram visuals without an external image provider.
+        let autoApproved = !!state.autoApprove;
         const item = await queue.add({
           ...idea,
           platforms: [platform],
@@ -255,7 +255,7 @@ async function prepareContentHorizon() {
           [slotKey, autoApproved ? "scheduled" : "awaiting_approval", item.id]
         );
         if (autoApproved) await scheduleItem(item, platform, item.scheduledFor);
-        await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, needsManualImage: needsManualInstagramImage });
+        await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, nativeGraphicEngine: true });
       } catch (error) {
         await query(
           "update nova_schedule_slots set status=case when item_id is null then 'failed' else 'needs_review' end,attempts=attempts+1,updated_at=now() where slot_key=$1",
