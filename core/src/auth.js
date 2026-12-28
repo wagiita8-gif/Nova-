@@ -8,7 +8,7 @@ export function bearerToken(req) {
   return m ? m[1].trim() : null;
 }
 
-const isExempt = (path) => path === "/" || path === "/health" || path.startsWith("/webhooks/whatsapp") || path.startsWith("/webhooks/instagram") || path === "/api/platforms/tiktok/callback" || (path.startsWith("/media/public/") || path.startsWith("/media/public-video/")) || path === "/api/auth/login" || path === "/api/auth/register";
+const isExempt = (path) => path === "/" || path === "/health" || path.startsWith("/webhooks/whatsapp") || path.startsWith("/webhooks/instagram") || path === "/api/platforms/tiktok/callback" || path === "/api/member/platforms/meta/callback" || path === "/api/member/platforms/youtube/callback" || (path.startsWith("/media/public/") || path.startsWith("/media/public-video/")) || path === "/api/auth/login" || path === "/api/auth/register";
 
 /**
  * API-key gate that runs BEFORE body parsing.
