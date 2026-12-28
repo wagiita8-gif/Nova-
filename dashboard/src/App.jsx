@@ -424,6 +424,7 @@ export default function App() {
         {queue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
           {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
+          {(i.platforms || []).includes("tiktok") && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
           {i.imagePrompt && <button className="line" onClick={() => navigator.clipboard?.writeText(i.imagePrompt).then(() => setNotice("Image prompt copied. Paste it into ChatGPT or any image tool, then attach the result below."), () => setNotice("Could not copy automatically. Select the prompt text instead."))}>Copy image prompt</button>}
           <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
             <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />
