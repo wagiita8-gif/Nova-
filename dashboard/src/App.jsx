@@ -21,6 +21,7 @@ export const call = async (path, method = "GET", body) => {
 
 export default function App() {
   const [tab, setTab] = useState("queue");
+  const [queueFilter, setQueueFilter] = useState("all");
   const [status, setStatus] = useState({ paused: false, autoApprove: false });
   const [queue, setQueue] = useState([]);
   const [log, setLog] = useState([]);
@@ -345,6 +346,7 @@ export default function App() {
 
   const selected = conversations.find((c) => c.id === selectedConversation);
   const inbox = useMemo(() => conversations.filter((c) => c.kind === "human"), [conversations]);
+  const visibleQueue = useMemo(() => queue.filter((item) => queueFilter === "all" || (queueFilter === "attention" ? ["pending", "failed"].includes(item.status) : queueFilter === "posted" ? item.status === "posted" : false)), [queue, queueFilter]);
 
   const sendReply = async () => {
     if (!replyText.trim() || !selected) return;
@@ -433,12 +435,12 @@ export default function App() {
       {tab === "queue" && <section className="overview-section">
         <div className="page-heading"><div><span className="eyebrow">COMMAND CENTER / OVERVIEW</span><h2>Your content engine.</h2><p>One place to create, coordinate and publish everything.</p></div><span className="date-stamp">{new Date().toLocaleDateString(undefined,{weekday:"short",month:"short",day:"numeric"})}</span></div>
         <div className="metric-grid">
-          <div className="metric-card"><span>IN THE PIPELINE</span><strong>{queue.length}</strong><small>All queued content</small></div>
-          <div className="metric-card"><span>NEEDS ATTENTION</span><strong>{queue.filter((item) => ["pending","failed"].includes(item.status)).length}</strong><small>Review or resolve</small></div>
-          <div className="metric-card"><span>PUBLISHED</span><strong>{queue.filter((item) => item.status === "posted").length}</strong><small>Successfully posted</small></div>
+          <button type="button" className="metric-card" aria-label="Show all queued content" aria-pressed={queueFilter === "all"} onClick={() => { setQueueFilter("all"); document.getElementById("queue-items")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><span>IN THE PIPELINE</span><strong>{queue.length}</strong><small>All queued content</small></button>
+          <button type="button" className="metric-card" aria-label="Show content needing attention" aria-pressed={queueFilter === "attention"} onClick={() => { setQueueFilter("attention"); document.getElementById("queue-items")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><span>NEEDS ATTENTION</span><strong>{queue.filter((item) => ["pending","failed"].includes(item.status)).length}</strong><small>Review or resolve</small></button>
+          <button type="button" className="metric-card" aria-label="Show published content" aria-pressed={queueFilter === "posted"} onClick={() => { setQueueFilter("posted"); document.getElementById("queue-items")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}><span>PUBLISHED</span><strong>{queue.filter((item) => item.status === "posted").length}</strong><small>Successfully posted</small></button>
         </div>
         <div className="create-strip"><div><span className="eyebrow">QUICK CREATE</span><b>What are we making today?</b><small>Give NOVA a topic. It will take it from idea to queue.</small></div><div className="create-input"><input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && generate()} placeholder="e.g. A 3-part story about…" /><button className="go" onClick={generate} disabled={busy}>{busy ? "Working…" : "✳ Generate"}</button></div></div>
-        {queue.map((i) => <div className="card" key={i.id}>
+        <div id="queue-items" className="queue-items">{queueFilter !== "all" && <p className="queue-filter-note">Showing {queueFilter === "attention" ? "content needing attention" : "published content"} · <button type="button" className="text-button" onClick={() => setQueueFilter("all")}>Show all</button></p>}{visibleQueue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
           {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
           {(i.platforms || []).includes("tiktok") && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
@@ -453,7 +455,8 @@ export default function App() {
           {i.status !== "posted" && i.status !== "rejected" && <button className="line" onClick={() => setEditingId(editingId === i.id ? "" : i.id)}>{editingId === i.id ? "Close editor" : "Edit"}</button>}
           {editingId === i.id && <EditPost item={i} call={call} timezone={schedule.timezone} setNotice={setNotice} onSaved={() => { setEditingId(""); refresh(); }} />}
           {(i.status === "pending" || i.status === "failed") && <div className="row">{!status.autoApprove && <button className="go" onClick={async () => { try { await call(`/api/queue/${i.id}/approve`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Approve & schedule</button>}<button onClick={async () => { try { await call(`/api/queue/${i.id}/reject`, "POST"); refresh(); } catch (e) { setNotice(e.message); } }}>Reject</button></div>}
-        </div>)}
+        </div>)}</div>
+        {!visibleQueue.length && <p className="empty-state">{queueFilter === "posted" ? "No published posts yet." : queueFilter === "attention" ? "Nothing currently needs attention." : "No content in the pipeline yet."}</p>}
       </section>}
 
       {tab === "schedule" && <section>
