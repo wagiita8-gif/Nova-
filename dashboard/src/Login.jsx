@@ -24,6 +24,10 @@ function Member() {
   const [tab, setTab] = useState("Scenes"), [notice, setNotice] = useState("");
   const [preferences, setPreferences] = useState(null), [savingPreferences, setSavingPreferences] = useState(false);
   useEffect(() => { call("/api/member/settings").then(setPreferences).catch((e) => setNotice(e.message)); }, []);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (["facebook", "instagram", "tiktok", "youtube"].some((platform) => params.get("member_" + platform) === "connected")) setTab("Connections");
+  }, []);
   const changeAutoApprove = async (value) => {
     setSavingPreferences(true);
     try { setPreferences(await call("/api/member/settings", "PUT", { autoApprove: value })); setNotice(value ? "Auto-approve is on. Eligible posts can be approved automatically." : "Auto-approve is off. New posts will wait for your approval."); }
