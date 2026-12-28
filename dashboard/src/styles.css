@@ -321,3 +321,12 @@ a { color:#b5a9ff; }
 .member-draft-card small,.member-draft-meta span{color:var(--muted,#aaa);font-size:.82rem}
 .member-draft-meta{align-items:flex-start;flex-wrap:wrap}
 .member-draft-card button{justify-self:start}
+
+
+.member-connections{display:grid;gap:14px;margin:20px 0}
+.member-connections h2{margin:0}.member-connections>div>p,.member-connection-note{color:var(--muted,#aaa);font-size:.9rem;line-height:1.5}
+.member-connection-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;border:1px solid var(--border,#333);border-radius:14px;background:var(--panel,#171717)}
+.member-connection-card p{margin:5px 0;color:var(--muted,#aaa);font-size:.9rem}
+.member-connection-card small,.member-connection-card.unavailable span{color:var(--muted,#aaa);font-size:.82rem}
+.member-connection-card.unavailable{opacity:.8}
+.member-connection-note{margin:0}
