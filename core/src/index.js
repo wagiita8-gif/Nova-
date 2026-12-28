@@ -92,7 +92,7 @@ app.get("/media/public/:itemId", route(async (req, res) => {
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
-    enabled: !!adapter.enabled(), mode: adapter.mode,
+    enabled: !!adapter.enabled(), mode: adapter.mode, scheduleSupported: adapter.scheduleSupported !== false,
     note: adapter.enabled() ? "Configured" : adapter.unavailableReason || "Not connected or not implemented"
   }]));
   details.whatsapp = { enabled: whatsappEnabled(), mode: "official-business-api", note: whatsappEnabled() ? "WhatsApp Business Cloud API configured" : "Requires WhatsApp Business Cloud API credentials" };
