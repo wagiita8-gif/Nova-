@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import { query, withTransaction, load, save } from "./store.js";
 import { queue } from "./queue.js";
 import { generateIdea, generatePostImage } from "./brain.js";
-import { saveMedia, reserveDailyImage, purgeOrphanMedia } from "./media.js";
+import { saveMedia, saveVideoUpload, consumeVideoUpload, reserveDailyImage, purgeOrphanMedia } from "./media.js";
 import { pickSlot, computeItemStatus, retryDecision } from "./schedule-logic.js";
 import { buildIdeaContext } from "./content-context.js";
 import { getState } from "./state.js";
@@ -17,8 +17,9 @@ const DEFAULTS = {
 };
 
 let autonomousLibrary = null;
+let autonomousVideos = null;
 
-export function setAutonomousLibrary(library) { autonomousLibrary = library || null; }
+export function setAutonomousLibrary(library, videos = null) { autonomousLibrary = library || null; autonomousVideos = videos || null; }
 
 function imageRelevance(asset, idea) {
   const source = `${asset.title || ""} ${asset.prompt || ""}`.toLowerCase();
@@ -28,7 +29,7 @@ function imageRelevance(asset, idea) {
   return unique.reduce((score, word) => score + (source.includes(word) ? 1 : 0), 0);
 }
 
-async function attachRelevantLibraryImage(item, platform, idea) {
+async function attachRelevantLibraryMedia(item, platform, idea) {
   if (!autonomousLibrary || !["facebook", "instagram"].includes(platform)) return false;
   const assets = await autonomousLibrary.listAssets({ status: "approved", limit: 100 });
   const ranked = assets
@@ -36,8 +37,44 @@ async function attachRelevantLibraryImage(item, platform, idea) {
     .map((asset) => ({ asset, score: imageRelevance(asset, idea) }))
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
-  const selected = ranked[0]?.asset;
-  if (!selected) return false;
+  if (!ranked.length) return false;
+
+  // When two or more relevant approved images exist, turn them into a short video
+  // with NOVA's original synthesized music. Fall back to the best single image.
+  if (autonomousVideos && ranked.length >= 2 && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+    try {
+      await autonomousVideos.assertReady();
+      const selected = ranked.slice(0, 4).map((entry) => entry.asset);
+      const job = await autonomousVideos.create({
+        assetIds: selected.map((asset) => asset.id),
+        secondsEach: 3,
+        title: idea.title,
+        music: true,
+      });
+      let video = null;
+      for (let attempt = 0; attempt < 90; attempt++) {
+        const status = (await autonomousVideos.list()).find((entry) => entry.id === job.id);
+        if (status?.status === "ready") { video = await autonomousVideos.file(job.id); break; }
+        if (status?.status === "failed") throw new Error(status.error || "NOVA video rendering failed.");
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (video?.video) {
+        const encoded = video.video.replace(/^data:video\\/mp4;base64,/, "");
+        const data = Buffer.from(encoded, "base64");
+        if (!data.length) throw new Error("The rendered video was empty.");
+        const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(idea.title || "nova-post").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
+        const stored = await consumeVideoUpload(upload.uploadId, item.id);
+        await queue.update(item.id, { media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size } });
+        await logEvent("autonomous_library_video_attached", { itemId: item.id, assetIds: selected.map((asset) => asset.id), platform, music: "nova-original-synth" });
+        return true;
+      }
+      throw new Error("Video rendering did not finish within 90 seconds.");
+    } catch (videoError) {
+      await logEvent("autonomous_library_video_failed", { itemId: item.id, platform, error: videoError.message });
+    }
+  }
+
+  const selected = ranked[0].asset;
   const media = await autonomousLibrary.copyToItem(selected.id, item.id, { platform });
   await queue.update(item.id, { media });
   await logEvent("autonomous_library_media_attached", { itemId: item.id, assetId: selected.id, platform, score: ranked[0].score });
@@ -151,7 +188,7 @@ async function prepareContentHorizon() {
         if (["facebook", "instagram"].includes(platform)) {
           let mediaAttached = false;
           // Prefer an already-approved, correctly licensed image from NOVA's own media library.
-          try { mediaAttached = await attachRelevantLibraryImage(item, platform, idea); }
+          try { mediaAttached = await attachRelevantLibraryMedia(item, platform, idea); }
           catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
           // Generate a new image only when the owner has explicitly enabled the image provider.
           if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
