@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 // Member-owned preferences and draft queue. No owner/global publishing adapters are used here.
-export function createMemberWorkspace({ db }) {
+export function createMemberWorkspace({ db, media }) {
   let ready;
   const ensure = () => (ready ||= db.query(
     "create table if not exists nova_member_preferences (user_id text primary key references nova_users(id) on delete cascade, auto_approve boolean not null default true, updated_at timestamptz not null default now())"
@@ -9,8 +9,8 @@ export function createMemberWorkspace({ db }) {
 
   let queueReady;
   const ensureQueue = () => (queueReady ||= db.query(
-    "create table if not exists nova_member_queue_items (id text primary key, user_id text not null references nova_users(id) on delete cascade, payload jsonb not null, status text not null default 'needs_approval', approved boolean not null default false, scheduled_for timestamptz, created_at timestamptz not null default now(), updated_at timestamptz not null default now())"
-  ).then(() => db.query("create index if not exists nova_member_queue_owner_created_idx on nova_member_queue_items(user_id, created_at desc)")).catch((error) => { queueReady = null; throw error; }));
+    "create table if not exists nova_member_queue_items (id text primary key, user_id text not null references nova_users(id) on delete cascade, payload jsonb not null, status text not null default 'needs_approval', approved boolean not null default false, scheduled_for timestamptz, publish_result jsonb, created_at timestamptz not null default now(), updated_at timestamptz not null default now())"
+  ).then(() => db.query("alter table nova_member_queue_items add column if not exists publish_result jsonb")).then(() => db.query("create table if not exists nova_member_video_uploads (upload_id text primary key, user_id text not null references nova_users(id) on delete cascade, created_at timestamptz not null default now())")).then(() => db.query("create index if not exists nova_member_queue_owner_created_idx on nova_member_queue_items(user_id, created_at desc)")).catch((error) => { queueReady = null; throw error; }));
 
   async function get(userId) {
     if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
@@ -35,9 +35,18 @@ export function createMemberWorkspace({ db }) {
     if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
     await ensureQueue();
     return (await db.query(
-      "select id, payload, status, approved, scheduled_for, created_at, updated_at from nova_member_queue_items where user_id=$1 order by created_at desc limit 200",
+      "select id, payload, status, approved, scheduled_for, publish_result, created_at, updated_at from nova_member_queue_items where user_id=$1 order by created_at desc limit 200",
       [userId]
     )).rows;
+  }
+
+  async function uploadVideo(userId, file) {
+    if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
+    if (!media?.saveVideoUpload || !Buffer.isBuffer(file?.data)) throw Object.assign(new Error("A video upload is required."), { statusCode: 400 });
+    await ensureQueue();
+    const asset = await media.saveVideoUpload(file);
+    await db.query("insert into nova_member_video_uploads(upload_id,user_id) values($1,$2)", [asset.uploadId, userId]);
+    return asset;
   }
 
   async function createQueueItem(userId, input = {}) {
@@ -60,10 +69,32 @@ export function createMemberWorkspace({ db }) {
     const id = randomUUID();
     const payload = { title, caption, platforms: selected };
     await ensureQueue();
+    if (input.videoUploadId) {
+      const owned = (await db.query("select upload_id from nova_member_video_uploads where upload_id=$1 and user_id=$2", [input.videoUploadId, userId])).rowCount > 0;
+      if (!owned || !await media?.hasVideoUpload?.(input.videoUploadId)) throw Object.assign(new Error("That video upload is missing, expired, or belongs to another workspace."), { statusCode: 404 });
+      if (!selected.includes("tiktok")) throw Object.assign(new Error("Member video uploads currently support TikTok publishing only."), { statusCode: 400 });
+      const attached = await media.consumeVideoUpload(input.videoUploadId, id);
+      await db.query("delete from nova_member_video_uploads where upload_id=$1 and user_id=$2", [input.videoUploadId, userId]);
+      payload.media = { type: "video", filename: attached.filename, mimeType: attached.mimeType, size: attached.size };
+    }
     return (await db.query(
-      "insert into nova_member_queue_items(id,user_id,payload,status,approved,scheduled_for) values($1,$2,$3,$4,$5,$6) returning id,payload,status,approved,scheduled_for,created_at,updated_at",
+      "insert into nova_member_queue_items(id,user_id,payload,status,approved,scheduled_for) values($1,$2,$3,$4,$5,$6) returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at",
       [id, userId, JSON.stringify(payload), approved ? "approved" : "needs_approval", approved, scheduledFor]
     )).rows[0];
+  }
+
+  async function getQueueItem(userId, id) {
+    if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
+    await ensureQueue();
+    return (await db.query("select id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at from nova_member_queue_items where id=$1 and user_id=$2", [id, userId])).rows[0] || null;
+  }
+
+  async function recordPublishResult(userId, id, result) {
+    if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
+    const status = result?.ok ? "published" : result?.uncertain ? "processing" : "failed";
+    const updated = await db.query("update nova_member_queue_items set status=$3,publish_result=$4,updated_at=now() where id=$1 and user_id=$2 and approved=true returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at", [id, userId, status, JSON.stringify(result || {})]);
+    if (!updated.rowCount) throw Object.assign(new Error("Approved draft not found in your workspace."), { statusCode: 404 });
+    return updated.rows[0];
   }
 
   async function approveQueueItem(userId, id) {
@@ -77,5 +108,5 @@ export function createMemberWorkspace({ db }) {
     return result.rows[0];
   }
 
-  return { get, update, listQueue, createQueueItem, approveQueueItem };
+  return { get, update, listQueue, uploadVideo, createQueueItem, getQueueItem, recordPublishResult, approveQueueItem };
 }
