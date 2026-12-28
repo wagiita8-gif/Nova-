@@ -68,7 +68,7 @@ export function MemberQueue({ call, setNotice }) {
     if (!window.confirm("Send this video draft to the TikTok account connected to your workspace?")) return;
     setBusy(true);
     try {
-      const result = await call("/api/member/queue/" + item.id + "/publish/tiktok", "POST", { consent: true, privacyLevel: privacy });
+      const result = await call("/api/member/queue/" + item.id + "/publish/tiktok", "POST", { consent: true });
       await refresh();
       setNotice(result.result?.note || "TikTok accepted the upload request. Check the status before retrying.");
     } catch (error) { setNotice(error.message); await refresh(); }
@@ -94,8 +94,8 @@ export function MemberQueue({ call, setNotice }) {
         {item.status === "needs_approval" && <button type="button" disabled={busy} onClick={() => approve(item.id)}>Approve draft</button>}
         {item.status === "approved" && item.payload.media?.type === "video" && (item.payload.platforms || []).includes("tiktok") && <div className="member-publish-controls">
           <label>Privacy<select value={privacy} onChange={(event) => setPrivacy(event.target.value)}><option value="SELF_ONLY">Only me</option><option value="MUTUAL_FOLLOW_FRIENDS">Friends</option><option value="PUBLIC_TO_EVERYONE">Everyone</option></select></label>
-          <label className="member-publish-consent"><input type="checkbox" checked={!!consent[item.id]} onChange={(event) => setConsent((current) => ({ ...current, [item.id]: event.target.checked }))} />I reviewed this video, caption and privacy setting, and authorize this post.</label>
-          <button type="button" disabled={busy || !consent[item.id]} onClick={() => publishTikTok(item)}>Publish to my TikTok</button>
+          <label className="member-publish-consent"><input type="checkbox" checked={!!consent[item.id]} onChange={(event) => setConsent((current) => ({ ...current, [item.id]: event.target.checked }))} />I reviewed this video and caption, and authorize sending this draft to my TikTok inbox.</label>
+          <button type="button" disabled={busy || !consent[item.id]} onClick={() => publishTikTok(item)}>Send draft to TikTok inbox</button>
         </div>}
         {["processing", "uploaded_to_inbox"].includes(item.status) && item.publish_result?.publishId && <button type="button" disabled={busy} onClick={() => checkTikTokStatus(item)}>Check TikTok status</button>}
         {item.publish_result?.note && <small>{item.publish_result.note}</small>}
