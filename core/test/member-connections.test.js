@@ -16,12 +16,12 @@ function fakeDb() {
         return { rowCount: 0, rows: [] };
       }
       if (normalized.startsWith("insert into nova_member_oauth_states")) {
-        states.set(params[0], { user_id: params[1], platform: params[2], expires: params[3], consumed: false });
+        states.set(params[0], { user_id: params[1], platform: params[2], verifier_hash: params[3], expires: params[4], consumed: false });
         return { rowCount: 1, rows: [] };
       }
       if (normalized.startsWith("update nova_member_oauth_states")) {
         const row = states.get(params[0]);
-        if (!row || row.platform !== params[1] || row.consumed || row.expires <= Date.now()) return { rowCount: 0, rows: [] };
+        if (!row || row.platform !== params[1] || row.user_id !== params[2] || row.verifier_hash !== params[3] || row.consumed || row.expires <= Date.now()) return { rowCount: 0, rows: [] };
         row.consumed = true;
         return { rowCount: 1, rows: [{ user_id: row.user_id }] };
       }
@@ -63,10 +63,13 @@ test("member connection tokens are encrypted and isolated by member", async () =
 test("member OAuth state is bound to its platform and can only be consumed once", async () => {
   const workspace = createMemberConnections({ db: fakeDb(), env });
   const state = "secure-state-value-with-more-than-24-characters";
-  await workspace.beginState("member-a", "tiktok", state);
-  assert.equal(await workspace.consumeState("facebook", state), null);
-  assert.equal(await workspace.consumeState("tiktok", state), "member-a");
-  assert.equal(await workspace.consumeState("tiktok", state), null);
+  const verifier = "browser-verifier-value-with-more-than-32-characters";
+  await workspace.beginState("member-a", "tiktok", state, verifier);
+  assert.equal(await workspace.consumeState("facebook", state, "member-a", verifier), null);
+  assert.equal(await workspace.consumeState("tiktok", state, "member-b", verifier), null);
+  assert.equal(await workspace.consumeState("tiktok", state, "member-a", "wrong-browser-verifier-value-with-more-than-32"), null);
+  assert.equal(await workspace.consumeState("tiktok", state, "member-a", verifier), "member-a");
+  assert.equal(await workspace.consumeState("tiktok", state, "member-a", verifier), null);
 });
 
 test("member connection vault requires a valid encryption key", async () => {
@@ -78,9 +81,9 @@ test("member connection vault requires a valid encryption key", async () => {
 test("disconnect removes stored tokens and cancels pending OAuth for that member/platform", async () => {
   const workspace = createMemberConnections({ db: fakeDb(), env });
   const state = "pending-oauth-state-that-is-long-enough";
-  await workspace.beginState("member-a", "facebook", state);
+  await workspace.beginState("member-a", "facebook", state, "browser-verifier-value-with-more-than-32-characters");
   await workspace.saveTokens("member-a", "facebook", { accessToken: "secret" });
   assert.deepEqual(await workspace.disconnect("member-a", "facebook"), { platform: "facebook", disconnected: true });
-  assert.equal(await workspace.consumeState("facebook", state), null);
+  assert.equal(await workspace.consumeState("facebook", state, "member-a", "browser-verifier-value-with-more-than-32-characters"), null);
   assert.equal(await workspace.getTokens("member-a", "facebook"), null);
 });
