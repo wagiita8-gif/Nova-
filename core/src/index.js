@@ -59,12 +59,13 @@ app.use(cors({ origin(origin, callback) {
   return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
 } }));
 const accounts = createAccounts({ db: { query: dbQuery } });
-const memberWorkspace = createMemberWorkspace({ db: { query: dbQuery } });
+const memberWorkspace = createMemberWorkspace({ db: { query: dbQuery }, media: { saveVideoUpload, hasVideoUpload, consumeVideoUpload } });
 const memberConnections = createMemberConnections({ db: { query: dbQuery } });
 const memberTikTok = createMemberTikTok({ connections: memberConnections });
 app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
+app.use("/api/member/queue/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
@@ -186,7 +187,26 @@ app.get("/api/member/settings", route(async (req, res) => res.json(await memberW
 app.put("/api/member/settings", route(async (req, res) => res.json(await memberWorkspace.update(req.userId, req.body || {}))));
 app.get("/api/member/queue", route(async (req, res) => res.json(await memberWorkspace.listQueue(req.userId))));
 app.post("/api/member/queue", route(async (req, res) => res.status(201).json(await memberWorkspace.createQueueItem(req.userId, req.body || {}))));
+app.post("/api/member/queue/video-upload", syncLimit, route(async (req, res) => {
+  if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: "Upload an MP4 or MOV video file directly." });
+  const filenameHeader = String(req.get("x-file-name") || "nova-member-video.mp4");
+  let filename = "nova-member-video.mp4";
+  try { filename = decodeURIComponent(filenameHeader).slice(0, 180) || filename; } catch { /* use safe default */ }
+  const asset = await memberWorkspace.uploadVideo(req.userId, { mimeType: req.get("content-type"), filename, data: req.body });
+  res.status(201).json(asset);
+}));
 app.post("/api/member/queue/:id/approve", route(async (req, res) => res.json(await memberWorkspace.approveQueueItem(req.userId, req.params.id))));
+app.post("/api/member/queue/:id/publish/tiktok", syncLimit, route(async (req, res) => {
+  const item = await memberWorkspace.claimPublish(req.userId, req.params.id);
+  try {
+    const result = await memberTikTok.publishVideo(req.userId, item, req.body || {});
+    const updated = await memberWorkspace.recordPublishResult(req.userId, item.id, result);
+    res.status(result.uncertain ? 202 : 200).json({ item: updated, result });
+  } catch (error) {
+    await memberWorkspace.recordPublishResult(req.userId, item.id, { ok: false, uncertain: !!error.uncertain, note: error.message });
+    throw error;
+  }
+}));
 app.get("/api/member/connections", route(async (req, res) => res.json(await memberConnections.list(req.userId))));
 app.delete("/api/member/connections/:platform", route(async (req, res) => res.json(await memberConnections.disconnect(req.userId, req.params.platform))));
 app.get("/api/member/platforms/tiktok/status", route(async (req, res) => res.json(await memberTikTok.status(req.userId))));
