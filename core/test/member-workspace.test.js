@@ -130,5 +130,6 @@ test("video uploads can only be attached by the member who uploaded them", async
 test("member queue validates content and platform selection", async () => {
   const workspace = createMemberWorkspace({ db: fakeDb() });
   await assert.rejects(workspace.createQueueItem("member-a", { title: "Missing platform", caption: "No platform" }), { statusCode: 400 });
+  await assert.rejects(workspace.createQueueItem("member-a", { title: "TikTok text only", caption: "Caption", platforms: ["tiktok"] }), { statusCode: 400, message: /TikTok drafts need an attached MP4 or MOV video/ });
   await assert.rejects(workspace.createQueueItem("member-a", { title: "Bad date", caption: "Caption", platforms: ["facebook"], scheduledFor: "not-a-date" }), { statusCode: 400 });
 });
