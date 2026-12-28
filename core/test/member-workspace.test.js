@@ -100,8 +100,14 @@ test("member queue items are isolated and respect each member's approval prefere
 });
 
 test("member publishing claims are single-use and remain scoped to the member", async () => {
-  const workspace = createMemberWorkspace({ db: fakeDb() });
-  const item = await workspace.createQueueItem("member-a", { title: "TikTok video", caption: "A caption", platforms: ["tiktok"] });
+  const media = {
+    async saveVideoUpload() { return { uploadId: "claim-video", filename: "clip.mp4", mimeType: "video/mp4", size: 5 }; },
+    async hasVideoUpload() { return true; },
+    async consumeVideoUpload(uploadId, itemId) { return { itemId, filename: "clip.mp4", mimeType: "video/mp4", size: 5 }; },
+  };
+  const workspace = createMemberWorkspace({ db: fakeDb(), media });
+  const upload = await workspace.uploadVideo("member-a", { data: Buffer.from("video"), mimeType: "video/mp4", filename: "clip.mp4" });
+  const item = await workspace.createQueueItem("member-a", { title: "TikTok video", caption: "A caption", platforms: ["tiktok"], videoUploadId: upload.uploadId });
   await assert.rejects(workspace.claimPublish("member-b", item.id), { statusCode: 409 });
   const claimed = await workspace.claimPublish("member-a", item.id);
   assert.equal(claimed.status, "publishing");
