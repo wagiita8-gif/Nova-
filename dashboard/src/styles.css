@@ -266,3 +266,13 @@ a { color:#b5a9ff; }
   .row input:not([type=checkbox]):not([type=radio]) { flex:1 1 100%; }
   .comment-thread { max-height:48vh; }
 }
+
+
+/* Dashboard metric cards are navigational controls, not static decoration. */
+.metric-card { appearance:none; display:block; width:100%; text-align:left; color:inherit; font:inherit; cursor:pointer; transition:border-color .16s ease, transform .16s ease, box-shadow .16s ease; }
+.metric-card:hover, .metric-card:focus-visible { border-color:#8f7cff; box-shadow:0 8px 24px #0003; transform:translateY(-2px); outline:none; }
+.metric-card[aria-pressed="true"] { border-color:#8f7cff; box-shadow:inset 0 0 0 1px #8f7cff55; }
+.queue-items { scroll-margin-top:18px; }
+.queue-filter-note { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+.text-button { padding:2px 5px; border:0; background:transparent; color:var(--accent); text-decoration:underline; }
+.empty-state { padding:18px; border:1px dashed var(--line); border-radius:12px; color:var(--muted); text-align:center; }
