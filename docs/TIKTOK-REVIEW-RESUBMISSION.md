@@ -17,7 +17,7 @@ The reviewer identified two concrete corrections.
 - Remove Share Kit because this is a web app and no iOS/Android Share Kit integration is included.
 - Remove Webhooks unless a TikTok webhook callback is implemented and demonstrated.
 - The invitee web flow requests `user.info.basic` and `video.upload`, and uploads videos as drafts to the TikTok inbox.
-- Do not request `video.publish` unless Direct Post is enabled in the developer portal and the demo clearly shows the direct-post flow. The current invitee workflow deliberately uses the draft-upload endpoint.
+- Do not request `video.publish` unless Direct Post is enabled in the developer portal and the demo clearly shows the direct-post flow. The invitee workflow deliberately uses the draft-upload endpoint. **Important:** the existing owner TikTok connector is unchanged and still requests `video.publish` for its Direct Post path. If the reviewer tests that owner connection, configure and demonstrate Direct Post with `video.publish`; otherwise, demonstrate the invitee `video.upload` flow and do not imply the owner Direct Post path is covered by the upload-only scopes.
 
 ## Demo video
 
