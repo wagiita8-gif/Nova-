@@ -126,6 +126,9 @@ export function createFilms({ db, videos, rasterize, narrate, audio }) {
       if (typeof videos.assertReady === "function") await videos.assertReady();
       const audioClips = [];
       const hasDialogue = film.scenes.some((scene) => scene.shots.some((shot) => (shot.events || []).some((event) => event.type === "say")));
+      if (includeVoices && !hasDialogue) {
+        throw bad("This film has no spoken dialogue, so its export would be silent. Add at least one dialogue event, or direct a new film.", 400);
+      }
       if (includeVoices && hasDialogue) {
         if (typeof narrate !== "function" || typeof audio !== "function") throw bad("Character voice generation is not connected.", 503);
         let sceneOffset = 0;
