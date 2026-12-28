@@ -100,7 +100,7 @@ export function createMemberWorkspace({ db, media }) {
   async function recordPublishResult(userId, id, result) {
     if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
     await ensureQueue();
-    const status = result?.ok ? "published" : result?.uncertain ? "processing" : "failed";
+    const status = result?.status === "SEND_TO_USER_INBOX" ? "uploaded_to_inbox" : result?.ok ? "published" : result?.uncertain ? "processing" : "failed";
     const updated = await db.query("update nova_member_queue_items set status=$3,publish_result=$4,updated_at=now() where id=$1 and user_id=$2 and approved=true and status='publishing' returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at", [id, userId, status, JSON.stringify(result || {})]);
     if (!updated.rowCount) throw Object.assign(new Error("Approved draft not found in your workspace."), { statusCode: 404 });
     return updated.rows[0];
@@ -109,7 +109,7 @@ export function createMemberWorkspace({ db, media }) {
   async function refreshPublishResult(userId, id, result) {
     if (!userId) throw Object.assign(new Error("Member authentication is required."), { statusCode: 401 });
     await ensureQueue();
-    const status = result?.ok ? "published" : result?.permanent ? "failed" : "processing";
+    const status = result?.status === "SEND_TO_USER_INBOX" ? "uploaded_to_inbox" : result?.status === "PUBLISH_COMPLETE" ? "published" : result?.permanent ? "failed" : "processing";
     const updated = await db.query("update nova_member_queue_items set status=$3,publish_result=$4,updated_at=now() where id=$1 and user_id=$2 and status in ('processing','published','failed') and publish_result->>'publishId'=$5 returning id,payload,status,approved,scheduled_for,publish_result,created_at,updated_at", [id, userId, status, JSON.stringify(result || {}), String(result?.publishId || "")]);
     if (!updated.rowCount) throw Object.assign(new Error("TikTok publishing record not found in your workspace."), { statusCode: 404 });
     return updated.rows[0];
