@@ -104,7 +104,7 @@ async function prepareContentHorizon() {
             or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes'))
            and nova_schedule_slots.attempts < 5
          returning slot_key`,
-        [slotKey, platform, tomorrow.toISODate(), time]
+        [slotKey, platform, targetDate.toISODate(), time]
       );
       if (!claimed.rowCount) continue;
       try {
