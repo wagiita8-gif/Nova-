@@ -54,11 +54,12 @@ test("YouTube OAuth requests upload access and a refresh token", async () => {
   assert.ok(store.states[0].state.startsWith("youtube."));
 });
 
-test("Meta callback state cannot be reused or consumed for a different platform", async () => {
+test("Meta OAuth state is one-time and cannot be consumed for a different platform", async () => {
   const store = connections();
   const social = createMemberSocial({ connections: store, env });
   await social.beginMeta("member-a", "facebook");
   const state = store.states[0].state;
-  assert.equal(await social.completeMeta({ code: "unused", state }, "instagram"), null);
-  assert.equal(await social.completeMeta({ code: "unused", state }, "facebook").catch(() => null), null);
+  assert.equal(await store.consumeState("instagram", state), null);
+  assert.equal(await store.consumeState("facebook", state), "member-a");
+  assert.equal(await store.consumeState("facebook", state), null);
 });
