@@ -11,7 +11,7 @@ import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectIte
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
-import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo } from "./connectors/tiktok.js";
+import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, initializeTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo, queryTikTokPublishStatus } from "./connectors/tiktok.js";
 import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { parseReminder } from "./reminders.js";
@@ -538,7 +538,7 @@ app.listen(port, async () => {
   console.log(`NOVA core running on port ${port}`);
   try { await ensureConversationSchema(); await ensureSchedulerSchema(); await ensureFacebookCommentsSchema(); await ensureInstagramEngagementSchema(); }
   catch (error) { console.error("NOVA schema initialization failed:", error.message); }
-  startScheduler();
+  try { await initializeTikTokConnection(); } catch (error) { console.error("TikTok connection cache initialization failed:", error.message); }\n  startScheduler();
   // Keep recent posts and previously imported comment threads fresh while the service is awake.
   const syncComments = () => syncFacebookComments({ mode: "recent", maxPosts: 10 }).then(() => runCommentAutopilot()).catch((error) => logEvent("facebook_comment_sync_failed", { error: error.message }));
   setTimeout(syncComments, 15000);
