@@ -81,20 +81,21 @@ async function ensureSchema() {
 
 export async function ensureSchedulerSchema() { await ensureSchema(); }
 
-function nextLocalDate(zone) {
-  return DateTime.now().setZone(zone).plus({ days: 1 }).startOf("day");
-}
-
-async function prepareTomorrow() {
+async function prepareContentHorizon() {
   const state = await getState();
-  // Pause stops external publishing, not preparation of tomorrow's content buffer.
+  // Pause stops external publishing, not preparation of the rolling content buffer.
   const settings = await getScheduleSettings();
-  const tomorrow = nextLocalDate(settings.timezone);
-  const weekday = tomorrow.weekday;
-  for (const [platform, config] of Object.entries(settings.platforms)) {
-    if (!config.enabled || !platforms[platform]?.enabled() || !config.days.includes(weekday)) continue;
-    for (const time of config.times) {
-      const slotKey = `${platform}:${tomorrow.toISODate()}:${time}`;
+  // Keep the default modest for free-tier AI quotas; operators can choose 1–14 days explicitly.
+  const configuredHorizon = Number.parseInt(process.env.NOVA_CONTENT_HORIZON_DAYS || "3", 10);
+  const horizonDays = Number.isFinite(configuredHorizon) ? Math.max(1, Math.min(14, configuredHorizon)) : 3;
+  const today = DateTime.now().setZone(settings.timezone).startOf("day");
+  for (let offset = 1; offset <= horizonDays; offset++) {
+    const targetDate = today.plus({ days: offset });
+    const weekday = targetDate.weekday;
+    for (const [platform, config] of Object.entries(settings.platforms)) {
+      if (!config.enabled || !platforms[platform]?.enabled() || !config.days.includes(weekday)) continue;
+      for (const time of config.times) {
+        const slotKey = `${platform}:${targetDate.toISODate()}:${time}`;
       const claimed = await query(
         `insert into nova_schedule_slots(slot_key, platform, local_date, local_time, status)
          values($1,$2,$3,$4,'generating')
@@ -107,7 +108,7 @@ async function prepareTomorrow() {
       );
       if (!claimed.rowCount) continue;
       try {
-        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${tomorrow.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, await buildIdeaContext());
+        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${targetDate.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, { ...(await buildIdeaContext()), platform });
         const needsManualInstagramImage = platform === "instagram" && process.env.GEMINI_IMAGE_ENABLED !== "true";
         let autoApproved = !!state.autoApprove && !needsManualInstagramImage;
         const item = await queue.add({
@@ -116,7 +117,7 @@ async function prepareTomorrow() {
           status: autoApproved ? "scheduled" : "pending",
           approved: autoApproved,
           generatedBy: "autonomous_scheduler",
-          scheduledFor: tomorrow.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
+          scheduledFor: targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
           scheduleSlot: slotKey,
         });
         if ((platform === "facebook" || platform === "instagram") && process.env.GEMINI_IMAGE_ENABLED === "true") {
@@ -149,6 +150,7 @@ async function prepareTomorrow() {
           [slotKey]
         );
         await logEvent("autonomous_generation_failed", { platform, slotKey, error: error.message });
+      }
       }
     }
   }
@@ -298,7 +300,7 @@ export async function schedulerTick() {
   ticking = true;
   try {
     await ensureSchema();
-    await prepareTomorrow();
+    await prepareContentHorizon();
     await publishDue();
     if (Date.now() - lastMediaPurge > 3_600_000) {
       lastMediaPurge = Date.now();
