@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { frame, filmDuration, VOICE_NAMES, ensureDistinctVoices } from "./engine/film.js";
 import { DEMO_FILM } from "./engine/demo-film.js";
 import { call } from "./App.jsx";
@@ -12,6 +12,8 @@ export function Animation() {
   const [filmId, setFilmId] = useState(""), [busy, setBusy] = useState(false);
   const [renderId, setRenderId] = useState(""), [renderState, setRenderState] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const previewClips = useRef([]);
+  const previewTimers = useRef([]);
   const [includeVoices, setIncludeVoices] = useState(true);
   const [savedFilms, setSavedFilms] = useState([]);
   const [selectedSaved, setSelectedSaved] = useState("");
@@ -37,6 +39,69 @@ export function Animation() {
   useEffect(() => {
     call("/api/animation/films").then(setSavedFilms).catch((e) => setStatus(e.message));
   }, []);
+
+  const stopPreviewAudio = () => {
+    previewTimers.current.forEach(clearTimeout);
+    previewTimers.current = [];
+    previewClips.current.forEach((clip) => { clip.audio.pause(); });
+  };
+
+  const preparePreviewAudio = async () => {
+    const events = [];
+    let sceneOffset = 0;
+    for (const s of film.scenes) {
+      let shotOffset = 0;
+      for (const shot of s.shots) {
+        for (const event of shot.events || []) {
+          if (event.type === "say" && String(event.text || "").trim()) {
+            const character = film.cast.find((item) => item.id === event.who);
+            events.push({ who: event.who, text: event.text, voice: character?.voice || "Kore", at: sceneOffset + shotOffset + event.at });
+          }
+        }
+        shotOffset += shot.seconds;
+      }
+      sceneOffset += shotOffset;
+    }
+    const clips = [];
+    for (const event of events) {
+      const generated = await call("/api/studio/creator/narrate", "POST", { text: event.text, voice: event.voice });
+      const audioData = await call(`/api/studio/creator/audio/${encodeURIComponent(generated.audioId)}`);
+      clips.push({ ...event, seconds: generated.seconds, audio: new Audio(`data:audio/wav;base64,${audioData.audio}`) });
+    }
+    previewClips.current = clips;
+    if (!clips.length) throw new Error("Add dialogue before playing a voiced preview.");
+  };
+
+  const startPreviewAudio = (fromTime = 0) => {
+    stopPreviewAudio();
+    for (const clip of previewClips.current) {
+      const offset = fromTime - clip.at;
+      if (offset >= clip.seconds) continue;
+      const delay = Math.max(0, (clip.at - fromTime) * 1000);
+      const timer = setTimeout(() => {
+        clip.audio.currentTime = Math.max(0, offset);
+        clip.audio.play().catch((e) => setStatus(`Could not play character voice: ${e.message}`));
+      }, delay);
+      previewTimers.current.push(timer);
+    }
+  };
+
+  const playPreview = async () => {
+    if (playing) {
+      stopPreviewAudio(); setPlaying(false); return;
+    }
+    const startAt = time >= total ? 0 : time;
+    if (includeVoices) {
+      try {
+        setStatus("Preparing character voices for preview…");
+        await preparePreviewAudio();
+      } catch (e) { setStatus(e.message); return; }
+    }
+    setTime(startAt);
+    if (includeVoices) startPreviewAudio(startAt);
+    setStatus(includeVoices ? "Playing animation with character voices and captions." : "Playing silent animation preview.");
+    setPlaying(true);
+  };
 
   const loadSaved = async (id) => {
     if (!id) return;
@@ -176,7 +241,7 @@ export function Animation() {
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
   }, [playing, total]);
-  useEffect(() => { if (time >= total) setPlaying(false); }, [time, total]);
+  useEffect(() => { if (time >= total) { stopPreviewAudio(); setPlaying(false); } }, [time, total]);
 
   return (
     <div>
@@ -195,14 +260,14 @@ export function Animation() {
       </div>
       <span>{status}</span>
       <h3>{film.title}</h3>
-      <small>The editor preview is silent: it only previews animation and approximate mouth movement. Gemini character voices are generated during MP4 export; play the finished MP4 below to hear dialogue. Exported captions follow each dialogue line, and mouth movement follows the generated voice waveform.</small>
+      <small>Press Play to hear each character speak in their assigned Gemini voice while the animation runs. Captions and mouth movement are shown during the preview. Export MP4 to save the finished voiced animation.</small>
       <div className="film" dangerouslySetInnerHTML={{ __html: frame(film, time) }} />
       <div className="row">
-        <button className="go" onClick={() => { if (time >= total) setTime(0); setPlaying(!playing); }}>{playing ? "Pause preview" : "Play silent preview"}</button>
-        <button onClick={() => { setTime(0); setPlaying(false); }}>Restart</button>
+        <button className="go" onClick={playPreview} disabled={busy}>{playing ? "Pause preview" : "Play with voices"}</button>
+        <button onClick={() => { stopPreviewAudio(); setTime(0); setPlaying(false); }}>Restart</button>
         <span>{time.toFixed(1)}s of {total}s</span>
       </div>
-      <input type="range" aria-label="Time" min="0" max={total} step="0.05" value={time} onChange={(e) => { setPlaying(false); setTime(+e.target.value); }} />
+      <input type="range" aria-label="Time" min="0" max={total} step="0.05" value={time} onChange={(e) => { stopPreviewAudio(); setPlaying(false); setTime(+e.target.value); }} />
 
       <h3>Scene timeline</h3>
       <div className="row">
