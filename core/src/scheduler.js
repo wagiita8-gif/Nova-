@@ -16,6 +16,34 @@ const DEFAULTS = {
   ),
 };
 
+let autonomousLibrary = null;
+
+export function setAutonomousLibrary(library) { autonomousLibrary = library || null; }
+
+function imageRelevance(asset, idea) {
+  const source = `${asset.title || ""} ${asset.prompt || ""}`.toLowerCase();
+  const words = `${idea.title || ""} ${idea.caption || ""} ${idea.imagePrompt || ""}`.toLowerCase()
+    .replace(/[^\\p{L}\\p{N}]+/gu, " ").split(/\\s+/).filter((word) => word.length >= 4);
+  const unique = [...new Set(words)];
+  return unique.reduce((score, word) => score + (source.includes(word) ? 1 : 0), 0);
+}
+
+async function attachRelevantLibraryImage(item, platform, idea) {
+  if (!autonomousLibrary || !["facebook", "instagram"].includes(platform)) return false;
+  const assets = await autonomousLibrary.listAssets({ status: "approved", limit: 100 });
+  const ranked = assets
+    .filter((asset) => asset.kind === "image" && asset.license && asset.license !== "unknown")
+    .map((asset) => ({ asset, score: imageRelevance(asset, idea) }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const selected = ranked[0]?.asset;
+  if (!selected) return false;
+  const media = await autonomousLibrary.copyToItem(selected.id, item.id, { platform });
+  await queue.update(item.id, { media });
+  await logEvent("autonomous_library_media_attached", { itemId: item.id, assetId: selected.id, platform, score: ranked[0].score });
+  return true;
+}
+
 let ticking = false;
 let lastMediaPurge = 0;
 let timer;
@@ -120,17 +148,25 @@ async function prepareContentHorizon() {
           scheduledFor: targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
           scheduleSlot: slotKey,
         });
-        if ((platform === "facebook" || platform === "instagram") && process.env.GEMINI_IMAGE_ENABLED === "true") {
-          try {
-            const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
-            const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
-            if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
-            const generated = await generatePostImage(idea.imagePrompt);
-            const asset = await saveMedia(item.id, { ...generated, altText: idea.title });
-            await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
-            await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
-          } catch (imageError) {
-            await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+        if (["facebook", "instagram"].includes(platform)) {
+          let mediaAttached = false;
+          // Prefer an already-approved, correctly licensed image from NOVA's own media library.
+          try { mediaAttached = await attachRelevantLibraryImage(item, platform, idea); }
+          catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
+          // Generate a new image only when the owner has explicitly enabled the image provider.
+          if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
+            try {
+              const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
+              const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
+              if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
+              const generated = await generatePostImage(idea.imagePrompt);
+              const asset = await saveMedia(item.id, { ...generated, altText: idea.title });
+              await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+              mediaAttached = true;
+              await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
+            } catch (imageError) {
+              await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+            }
           }
         }
         if (platform === "instagram" && !(await queue.get(item.id))?.media) {
