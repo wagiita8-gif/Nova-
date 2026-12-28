@@ -124,7 +124,7 @@ export async function getScheduleSettings() {
   const merged = { ...DEFAULTS, ...saved, platforms: { ...DEFAULTS.platforms, ...(saved.platforms || {}) } };
   for (const [name, adapter] of Object.entries(platforms)) {
     merged.platforms[name] = { ...DEFAULTS.platforms[name], ...(merged.platforms[name] || {}) };
-    if (!adapter.enabled()) merged.platforms[name].enabled = false;
+    if (!adapter.enabled() || adapter.scheduleSupported === false) merged.platforms[name].enabled = false;
   }
   return merged;
 }
@@ -137,6 +137,7 @@ export async function setScheduleSettings(input = {}) {
   for (const name of Object.keys(platforms)) {
     const p = input.platforms?.[name];
     if (!p) continue;
+    if (p.enabled && platforms[name].scheduleSupported === false) throw new Error(`${name} requires per-post confirmation and cannot use autonomous scheduling yet`);
     if (p.enabled && !platforms[name].enabled()) throw new Error(`${name} is not connected; connect it before enabling its schedule`);
     const days = [...new Set((Array.isArray(p.days) ? p.days : []).map(Number))].filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
     const times = [...new Set((Array.isArray(p.times) ? p.times : []).map(String))].filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).sort();
