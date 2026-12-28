@@ -1,10 +1,10 @@
-import { getTikTokConnection, publishTikTokVideo } from "../connectors/tiktok.js";
+import { getTikTokConnection, isTikTokConnected, publishTikTokVideo } from "../connectors/tiktok.js";
 
 export default {
   name: "tiktok",
   mode: "official-api",
   unavailableReason: "Connect TikTok through NOVA using the official Login Kit authorization flow.",
-  enabled: async () => (await getTikTokConnection()).connected,
+  enabled: isTikTokConnected,
   async check() {
     const connection = await getTikTokConnection();
     return connection.connected ? { ok: true, ...connection } : { ok: false, note: this.unavailableReason };
