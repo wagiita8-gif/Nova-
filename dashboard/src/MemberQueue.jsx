@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const OPTIONS = ["facebook", "instagram", "tiktok", "youtube"];
 
@@ -11,6 +11,7 @@ export function MemberQueue({ call, setNotice }) {
   const [uploadId, setUploadId] = useState("");
     const [consent, setConsent] = useState({});
   const [busy, setBusy] = useState(false);
+  const videoInputRef = useRef(null);
 
   const refresh = () => call("/api/member/queue").then(setItems).catch((error) => setNotice(error.message));
   useEffect(() => { refresh(); }, []);
@@ -20,6 +21,7 @@ export function MemberQueue({ call, setNotice }) {
       setSelected((current) => current.filter((item) => item !== platform));
       if (platform === "tiktok" && uploadId) {
         setVideoFile(null); setUploadId("");
+        if (videoInputRef.current) videoInputRef.current.value = "";
         setNotice("TikTok was removed, so its uploaded video was detached from this draft.");
       }
     } else setSelected((current) => [...current, platform]);
@@ -88,7 +90,7 @@ export function MemberQueue({ call, setNotice }) {
       <label>Caption<textarea value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={5000} required placeholder="Write your post caption…" rows={4} /></label>
       <fieldset><legend>Intended platforms</legend>{OPTIONS.map((platform) => <label key={platform}><input type="checkbox" checked={selected.includes(platform)} onChange={() => togglePlatform(platform)} />{platform === "tiktok" ? "TikTok (video required)" : platform}</label>)}</fieldset>
       <small>Member TikTok drafts currently support video uploads only. Attach an MP4 or MOV whenever TikTok is selected.</small>
-      <label>TikTok video attachment (MP4 or MOV, up to 50 MB)<input type="file" accept="video/mp4,video/quicktime" disabled={!selected.includes("tiktok") || busy} onChange={(event) => chooseVideo(event.target.files?.[0])} /></label>
+      <label>TikTok video attachment (MP4 or MOV, up to 50 MB)<input ref={videoInputRef} type="file" accept="video/mp4,video/quicktime" disabled={!selected.includes("tiktok") || busy} onChange={(event) => chooseVideo(event.target.files?.[0])} /></label>
       {videoFile && <small>{videoFile.name} · {uploadId ? "Uploaded privately" : "Uploading…"}</small>}
       <button type="submit" disabled={busy || !selected.length || !!videoFile && !uploadId}>{busy ? "Working…" : "Save private draft"}</button>
     </form>
