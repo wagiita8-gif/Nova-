@@ -34,6 +34,6 @@ export function MemberConnections({ call, setNotice }) {
         : <button type="button" disabled={busy || !tiktok} onClick={connect}>{busy ? "Opening TikTok…" : "Connect TikTok"}</button>}
     </article>
     <article className="member-connection-card unavailable"><div><strong>Facebook · Instagram · YouTube</strong><p>Member connection setup is still being built.</p></div><span>Coming soon</span></article>
-    <p className="member-connection-note">Connecting TikTok authorizes this account for NOVA. Member-side video uploads, scheduling and publishing are not enabled yet.</p>
+    <p className="member-connection-note">Connecting TikTok authorizes only your account. You can upload a video draft and explicitly publish it to TikTok after reviewing its caption and privacy. Automatic scheduling and other member platform publishing are not enabled yet.</p>
   </section>;
 }
