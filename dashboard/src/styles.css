@@ -337,3 +337,10 @@ a { color:#b5a9ff; }
 .member-publish-controls>label:first-child{display:grid;gap:5px;max-width:220px}
 .member-publish-consent{display:flex;align-items:flex-start;gap:8px;font-size:.88rem;line-height:1.45}
 .member-publish-consent input{margin-top:3px}
+
+.member-connection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:14px}
+.member-connection-card{display:flex;flex-direction:column;gap:10px;min-width:0}
+.member-connection-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.member-connected,.member-not-connected{font-size:.78rem;padding:4px 8px;border-radius:999px;background:var(--surface-2,#202020)}
+.member-connected{color:#55c98a}.member-not-connected{color:var(--muted,#999)}
+.member-account-label{overflow-wrap:anywhere;opacity:.8}
