@@ -124,7 +124,7 @@ export function registerCreatorRoutes(app, { creator, route, aiLimit }) {
   app.get("/api/studio/creator/audio/:id", route(async (req, res) => {
     const clip = await creator.audio(req.params.id, req.userId);
     if (!clip) throw bad("Preview voice audio was not found. Generate it again.", 404);
-    res.json({ audio: wavFromPcm(clip.pcm, clip.rate).toString("base64") });
+    res.json({ audio: wavFromPcm(clip.pcm, clip.rate).toString("base64"), pcm: clip.pcm.toString("base64"), rate: clip.rate });
   }));
   for (const name of ["plan", "rewrite", "visual", "narrate"])
     app.post(`/api/studio/creator/${name}`, aiLimit, route(async (req, res) => res.json(await creator[name](req.body || {}))));
