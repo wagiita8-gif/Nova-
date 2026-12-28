@@ -3,24 +3,24 @@ import { getVideoMedia } from "./media.js";
 
 const API = "https://open.tiktokapis.com";
 
-function required(name) {
-  const value = process.env[name];
+function required(env, name) {
+  const value = env[name];
   if (!value) throw Object.assign(new Error(name + " is not configured on the NOVA backend."), { statusCode: 503 });
   return value;
 }
 
-function redirectUri() {
-  const value = required("TIKTOK_REDIRECT_URI");
+function redirectUri(env) {
+  const value = required(env, "TIKTOK_REDIRECT_URI");
   const parsed = new URL(value);
   if (parsed.protocol !== "https:") throw new Error("TIKTOK_REDIRECT_URI must be an HTTPS URL.");
   return parsed.toString();
 }
 
-async function oauthToken(fields) {
+async function oauthToken(fields, fetchImpl, env) {
   const response = await fetchImpl(API + "/v2/oauth/token/", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "Cache-Control": "no-cache" },
-    body: new URLSearchParams({ client_key: required("TIKTOK_CLIENT_KEY"), client_secret: required("TIKTOK_CLIENT_SECRET"), ...fields }),
+    body: new URLSearchParams({ client_key: required(env, "TIKTOK_CLIENT_KEY"), client_secret: required(env, "TIKTOK_CLIENT_SECRET"), ...fields }),
     signal: AbortSignal.timeout(20000),
   });
   const data = await response.json().catch(() => ({}));
@@ -28,16 +28,16 @@ async function oauthToken(fields) {
   return data;
 }
 
-export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMediaFn = getVideoMedia }) {
+export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMediaFn = getVideoMedia, env = process.env }) {
   async function begin(userId, browserVerifier) {
     const state = "tiktok." + randomBytes(32).toString("hex");
     await connections.beginState(userId, "tiktok", state, browserVerifier);
     const url = new URL("https://www.tiktok.com/v2/auth/authorize/");
     url.search = new URLSearchParams({
-      client_key: required("TIKTOK_CLIENT_KEY"),
+      client_key: required(env, "TIKTOK_CLIENT_KEY"),
       response_type: "code",
       scope: "user.info.basic,video.upload",
-      redirect_uri: redirectUri(),
+      redirect_uri: redirectUri(env),
       state,
     }).toString();
     return { url: url.toString() };
@@ -47,7 +47,7 @@ export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMed
     const confirmedUserId = await connections.consumeState("tiktok", state, userId, browserVerifier);
     if (!confirmedUserId) return null;
     if (!code) throw Object.assign(new Error("TikTok did not return an authorization code."), { statusCode: 400 });
-    const tokens = await oauthToken({ code, grant_type: "authorization_code", redirect_uri: redirectUri() });
+    const tokens = await oauthToken({ code, grant_type: "authorization_code", redirect_uri: redirectUri(env) }, fetchImpl, env);
     if (!tokens.access_token || !tokens.refresh_token || !tokens.open_id) throw new Error("TikTok returned an incomplete token response.");
     const response = await fetchImpl(API + "/v2/user/info/?fields=open_id,display_name,avatar_url", {
       headers: { Authorization: "Bearer " + tokens.access_token },
@@ -89,7 +89,7 @@ export function createMemberTikTok({ connections, fetchImpl = fetch, getVideoMed
     if (!tokens) throw Object.assign(new Error("Connect your TikTok account first."), { statusCode: 409 });
     if (tokens.accessExpiresAt > Date.now() + 5 * 60 * 1000) return tokens.accessToken;
     if (tokens.refreshExpiresAt <= Date.now()) throw Object.assign(new Error("TikTok authorization expired. Reconnect your account."), { statusCode: 401 });
-    const refreshed = await oauthToken({ grant_type: "refresh_token", refresh_token: tokens.refreshToken });
+    const refreshed = await oauthToken({ grant_type: "refresh_token", refresh_token: tokens.refreshToken }, fetchImpl, env);
     if (!refreshed.access_token || !refreshed.refresh_token) throw new Error("TikTok did not return replacement access and refresh tokens.");
     const next = {
       ...tokens,
