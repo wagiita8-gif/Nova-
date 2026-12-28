@@ -20,7 +20,8 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Stale in-flight publish jobs are marked `needs_review` instead of being blindly retried. The dashboard offers a manual retry only after the user confirms they checked that the platform did not publish the item.
 - Facebook Page publishing remains available through the owner's existing `FB_PAGE_TOKEN` configuration.
 - Invite-only member accounts now have isolated publishing preferences and private draft queues; member auto-approve defaults ON and is independent from the owner's setting.
-- Invitees can authorize their own TikTok account, upload a private MP4/MOV draft, and explicitly publish it after confirming the caption and privacy level. Member TikTok tokens are encrypted separately in PostgreSQL.
+- Invitees can independently authorize their own Facebook Page, linked Instagram professional account, TikTok account and YouTube channel through platform OAuth. Each member's credentials are encrypted separately in PostgreSQL and never returned to the dashboard.
+- Invitee TikTok supports sending a reviewed MP4/MOV video to the user's TikTok inbox as a draft; the user finishes and publishes it inside TikTok.
 - Instagram single-image Feed publishing is implemented for the linked professional account, using the same Facebook Page token and the `instagram_content_publish` permission.
 - Instagram media is served through short-lived HMAC-signed URLs and converted to a square JPEG copy; the stored original used by Facebook is unchanged.
 - Studio Videos can assemble 1–8 approved images into a vertical MP4 with optional original NOVA-generated music; it requires the FFmpeg self-test to pass.
@@ -33,7 +34,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 ## Important limitations — not represented as complete
 
 - Facebook personal-profile publishing is not implemented. The Facebook adapter is for Pages only.
-- Invitee TikTok publishing currently supports an explicit, user-confirmed video publish action only; automatic member scheduling and member-side Facebook, Instagram and YouTube OAuth/publishing are not implemented. TikTok app permissions and Content Posting API approval are controlled by TikTok. Owner publishing continues to use the existing owner connection.
+- Invitee Facebook, Instagram and YouTube OAuth connections are implemented, but their member publishing workflows are not yet enabled. TikTok member uploads use the `video.upload` draft flow; they do not directly publish to a profile. Automatic member scheduling is not implemented. Platform app review, OAuth verification and permission grants remain controlled by Meta, TikTok and Google.
 - YouTube upload integration is not implemented.
 - WhatsApp integration is for the WhatsApp Business Cloud API. It is not an automation bridge for an ordinary personal WhatsApp app/account. Meta Business setup, webhook registration and permissions are required.
 - Facebook Messenger and Instagram DM integrations are not implemented.
@@ -51,7 +52,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Node.js 20 or newer
 - PostgreSQL (Neon is supported)
 - An AI provider API key for chat/content generation
-- Optional WhatsApp Business Cloud API credentials
+- Optional Meta, TikTok and Google OAuth credentials for invitee connections; optional WhatsApp Business Cloud API credentials
 
 ## Run the backend
 
@@ -90,6 +91,9 @@ See `core/.env.example`. Important variables:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
 - `NODE_ENV`, `NOVA_API_KEY`, `DASHBOARD_ORIGIN`
 - `FB_DESTINATION`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`, `FB_API_VERSION`
+- `META_APP_ID`, `META_APP_SECRET`, `META_MEMBER_REDIRECT_URI` for invitee Facebook/Instagram OAuth
+- `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_MEMBER_REDIRECT_URI` for invitee YouTube OAuth
+- `NOVA_MEMBER_TOKEN_ENCRYPTION_KEY` (32-byte base64 or 64-character hex) for encrypted invitee social tokens
 - `INSTAGRAM_ENABLED`, `INSTAGRAM_ACCOUNT_ID`; Instagram reuses `FB_PAGE_TOKEN` and the linked `FB_PAGE_ID`
 - `NOVA_PUBLIC_URL` (optional when Render provides `RENDER_EXTERNAL_URL`); `MEDIA_URL_SECRET` (optional, defaults to `NOVA_API_KEY`)
 - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `META_APP_SECRET`
