@@ -23,7 +23,7 @@ export function setAutonomousLibrary(library) { autonomousLibrary = library || n
 function imageRelevance(asset, idea) {
   const source = `${asset.title || ""} ${asset.prompt || ""}`.toLowerCase();
   const words = `${idea.title || ""} ${idea.caption || ""} ${idea.imagePrompt || ""}`.toLowerCase()
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ").split(/\\s+/).filter((word) => word.length >= 4);
+    .replace(/[^\p{L}\p{N}]+/gu, " ").split(/\s+/).filter((word) => word.length >= 4);
   const unique = [...new Set(words)];
   return unique.reduce((score, word) => score + (source.includes(word) ? 1 : 0), 0);
 }
