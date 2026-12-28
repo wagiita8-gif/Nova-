@@ -1,5 +1,9 @@
-# NOVA Android companion — planned component
+# NOVA Android companion
 
-The Android APK is not implemented in this source package. This folder is a placeholder for a future companion app.
+The Android companion source code lives in `companion-android/`. This folder is retained as a pointer for anyone looking for the Android app; it is not a separate application and does not contain a built APK.
 
-Future work may include authenticated communication with the NOVA backend, notification handling, user-approved contact access and supported Android accessibility features. Any screen-reading or app interaction must use Android's permission model, platform rules and explicit user consent. Do not treat this README as evidence that an APK or background automation is already available.
+See [the companion README](../companion-android/README.md) for implemented functionality, setup instructions, permissions, and platform limitations.
+
+The current companion provides a user-started microphone foreground service, speech-provider wake-phrase recognition, NOVA chat requests, spoken replies, and notification access when explicitly enabled by the user. It does not implement a floating overlay, screen understanding, accessibility-based device control, or an offline always-on hotword engine.
+
+A debug APK can be built manually using the workflow at `.github/workflows/android.yml`. No APK build is being performed as part of the current reliability and documentation work.
