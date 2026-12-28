@@ -3,6 +3,7 @@ import App, { call } from "./App.jsx";
 import { Projects } from "./Projects.jsx";
 import { Videos } from "./Videos.jsx";
 import { MemberHelp } from "./MemberHelp.jsx";
+import { MemberQueue } from "./MemberQueue.jsx";
 
 const signedIn = () => sessionStorage.getItem("nova_api_key") ? "owner" : localStorage.getItem("nova_token") ? "member" : "";
 const signOut = () => { sessionStorage.removeItem("nova_api_key"); localStorage.removeItem("nova_token"); location.reload(); };
@@ -33,8 +34,8 @@ function Member() {
     <MemberHelp />
     <section className="member-preferences" aria-label="Publishing preferences"><h2>Publishing preferences</h2><label className="member-auto-approve"><input type="checkbox" checked={preferences?.autoApprove ?? true} disabled={!preferences || savingPreferences} onChange={(e) => changeAutoApprove(e.target.checked)} /><span><strong>Auto-approve</strong><small>{preferences ? (preferences.autoApprove ? "On — eligible future posts can be approved automatically." : "Off — new posts wait for your approval.") : "Loading your private settings…"}</small></span></label><p className="muted">This preference belongs to your account and does not affect the NOVA owner or other invitees. Posts already approved or scheduled are not cancelled when you turn this off.</p></section>
     {notice && <div className="notice" role="status">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
-    <nav>{["Scenes", "Videos"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
-    {tab === "Scenes" ? <Projects call={call} setNotice={setNotice} member /> : <Videos call={call} setNotice={setNotice} member />}
+    <nav>{["Scenes", "Videos", "My drafts"].map((t) => <button key={t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
+    {tab === "Scenes" ? <Projects call={call} setNotice={setNotice} member /> : tab === "Videos" ? <Videos call={call} setNotice={setNotice} member /> : <MemberQueue call={call} setNotice={setNotice} />}
   </div>;
 }
 
