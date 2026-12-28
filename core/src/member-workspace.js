@@ -65,7 +65,7 @@ export function createMemberWorkspace({ db, media }) {
     if (input.scheduledFor) {
       const date = new Date(input.scheduledFor);
       if (Number.isNaN(date.getTime())) throw Object.assign(new Error("scheduledFor must be a valid date."), { statusCode: 400 });
-      scheduledFor = date.toISOString();
+      throw Object.assign(new Error("Automatic member scheduling is not enabled yet. Save this as a draft instead."), { statusCode: 400 });
     }
     const preferences = await get(userId);
     const approved = preferences.autoApprove;
