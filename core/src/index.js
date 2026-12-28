@@ -38,6 +38,7 @@ import { createUserImages } from "./studio/user-images.js";
 import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAccounts, MEMBER_ROUTES } from "./accounts.js";
+import { createMemberWorkspace } from "./member-workspace.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
@@ -56,6 +57,7 @@ app.use(cors({ origin(origin, callback) {
   return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
 } }));
 const accounts = createAccounts({ db: { query: dbQuery } });
+const memberWorkspace = createMemberWorkspace({ db: { query: dbQuery } });
 app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
@@ -173,6 +175,8 @@ const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
 app.post("/api/auth/login", loginLimit, route(async (req, res) => res.json(await accounts.login(req.body || {}))));
 app.post("/api/auth/register", loginLimit, route(async (req, res) => res.status(201).json(await accounts.register(req.body || {}))));
 app.post("/api/auth/invite", route(async (req, res) => res.json(accounts.invite(req.body?.email))));
+app.get("/api/member/settings", route(async (req, res) => res.json(await memberWorkspace.get(req.userId))));
+app.put("/api/member/settings", route(async (req, res) => res.json(await memberWorkspace.update(req.userId, req.body || {}))));
 app.get("/api/studio/my-images", route(async (req, res) => res.json(await studioUserImages.list(req.userId))));
 app.post("/api/studio/my-images", syncLimit, route(async (req, res) => res.status(201).json(await studioUserImages.upload(req.body || {}, req.userId))));
 app.delete("/api/studio/my-images/:id", route(async (req, res) => res.json(await studioUserImages.remove(req.params.id, req.userId))));
