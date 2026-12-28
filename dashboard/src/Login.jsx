@@ -26,7 +26,7 @@ function Member() {
   useEffect(() => { call("/api/member/settings").then(setPreferences).catch((e) => setNotice(e.message)); }, []);
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (["facebook", "instagram", "tiktok", "youtube"].some((platform) => params.get("member_" + platform) === "connected")) setTab("Connections");
+    if (params.get("member_oauth") || ["facebook", "instagram", "tiktok", "youtube"].some((platform) => params.get("member_" + platform) === "connected")) setTab("Connections");
   }, []);
   const changeAutoApprove = async (value) => {
     setSavingPreferences(true);
