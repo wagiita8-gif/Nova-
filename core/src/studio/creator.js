@@ -109,8 +109,23 @@ export function createCreator({ db, chat, images, env = process.env, fetchImpl =
   };
 }
 
+function wavFromPcm(pcm, rate) {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0); header.writeUInt32LE(36 + pcm.length, 4); header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write("data", 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
 export function registerCreatorRoutes(app, { creator, route, aiLimit }) {
   app.get("/api/studio/creator/status", route(async (req, res) => res.json(creator.status())));
+  app.get("/api/studio/creator/audio/:id", route(async (req, res) => {
+    const clip = await creator.audio(req.params.id, req.userId);
+    if (!clip) throw bad("Preview voice audio was not found. Generate it again.", 404);
+    res.json({ audio: wavFromPcm(clip.pcm, clip.rate).toString("base64") });
+  }));
   for (const name of ["plan", "rewrite", "visual", "narrate"])
     app.post(`/api/studio/creator/${name}`, aiLimit, route(async (req, res) => res.json(await creator[name](req.body || {}))));
 }
