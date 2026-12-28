@@ -3,6 +3,7 @@ import { getTikTokConnection, isTikTokConnected, publishTikTokVideo } from "../c
 export default {
   name: "tiktok",
   mode: "official-api",
+  scheduleSupported: false,
   unavailableReason: "Connect TikTok through NOVA using the official Login Kit authorization flow.",
   enabled: isTikTokConnected,
   async check() {
