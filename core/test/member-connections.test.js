@@ -10,7 +10,9 @@ function fakeDb() {
       const normalized = sql.replace(/\s+/g, " ").trim().toLowerCase();
       if (normalized.startsWith("create table")) return { rowCount: 0, rows: [] };
       if (normalized.startsWith("delete from nova_member_oauth_states")) {
-        for (const [key, row] of states) if (row.consumed) states.delete(key);
+        for (const [key, row] of states) {
+          if (params.length >= 2 ? row.user_id === params[0] && row.platform === params[1] : row.consumed) states.delete(key);
+        }
         return { rowCount: 0, rows: [] };
       }
       if (normalized.startsWith("insert into nova_member_oauth_states")) {
@@ -70,4 +72,15 @@ test("member OAuth state is bound to its platform and can only be consumed once"
 test("member connection vault requires a valid encryption key", async () => {
   const workspace = createMemberConnections({ db: fakeDb(), env: {} });
   await assert.rejects(workspace.saveTokens("member-a", "youtube", { accessToken: "x" }), { statusCode: 503 });
+});
+
+
+test("disconnect removes stored tokens and cancels pending OAuth for that member/platform", async () => {
+  const workspace = createMemberConnections({ db: fakeDb(), env });
+  const state = "pending-oauth-state-that-is-long-enough";
+  await workspace.beginState("member-a", "facebook", state);
+  await workspace.saveTokens("member-a", "facebook", { accessToken: "secret" });
+  assert.deepEqual(await workspace.disconnect("member-a", "facebook"), { platform: "facebook", disconnected: true });
+  assert.equal(await workspace.consumeState("facebook", state), null);
+  assert.equal(await workspace.getTokens("member-a", "facebook"), null);
 });
