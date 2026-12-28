@@ -14,6 +14,8 @@ export function Animation() {
   const [videoUrl, setVideoUrl] = useState("");
   const previewClips = useRef([]);
   const previewTimers = useRef([]);
+  const previewAudioContext = useRef(null);
+  const previewKey = useRef("");
   const [includeVoices, setIncludeVoices] = useState(true);
   const [savedFilms, setSavedFilms] = useState([]);
   const [selectedSaved, setSelectedSaved] = useState("");
@@ -43,10 +45,14 @@ export function Animation() {
   const stopPreviewAudio = () => {
     previewTimers.current.forEach(clearTimeout);
     previewTimers.current = [];
-    previewClips.current.forEach((clip) => { clip.audio.pause(); });
+    previewClips.current.forEach((clip) => { try { clip.source?.stop(); } catch {} clip.source = null; });
   };
 
   const preparePreviewAudio = async () => {
+    const AudioContextType = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextType) throw new Error("This browser does not support audio preview.");
+    if (!previewAudioContext.current) previewAudioContext.current = new AudioContextType();
+    await previewAudioContext.current.resume();
     const events = [];
     let sceneOffset = 0;
     for (const s of film.scenes) {
@@ -62,10 +68,14 @@ export function Animation() {
       }
       sceneOffset += shotOffset;
     }
+    const key = JSON.stringify(events);
+    if (key === previewKey.current && previewClips.current.length === events.length) return;
     const clips = [];
     for (const event of events) {
       const generated = await call("/api/studio/creator/narrate", "POST", { text: event.text, voice: event.voice });
       const audioData = await call(`/api/studio/creator/audio/${encodeURIComponent(generated.audioId)}`);
+      const wav = Uint8Array.from(atob(audioData.audio), (char) => char.charCodeAt(0)).buffer;
+      const buffer = await previewAudioContext.current.decodeAudioData(wav);
       const raw = atob(audioData.pcm), samples = raw.length / 2, windowSize = Math.max(1, Math.round(audioData.rate / 30)), envelope = [];
       for (let start = 0; start < samples; start += windowSize) {
         const end = Math.min(samples, start + windowSize);
@@ -78,23 +88,25 @@ export function Animation() {
         const rms = Math.sqrt(sum / Math.max(1, end - start));
         envelope.push(Math.pow(Math.max(0, Math.min(1, (rms - 220) / 3300)), 0.72));
       }
-      clips.push({ ...event, seconds: generated.seconds, rate: audioData.rate, envelope, audio: new Audio(`data:audio/wav;base64,${audioData.audio}`) });
+      clips.push({ ...event, seconds: generated.seconds, rate: audioData.rate, envelope, buffer, source: null });
     }
     previewClips.current = clips;
+    previewKey.current = key;
     if (!clips.length) throw new Error("Add dialogue before playing a voiced preview.");
   };
 
   const startPreviewAudio = (fromTime = 0) => {
     stopPreviewAudio();
+    const context = previewAudioContext.current;
+    if (!context) return;
     for (const clip of previewClips.current) {
-      const offset = fromTime - clip.at;
-      if (offset >= clip.seconds) continue;
-      const delay = Math.max(0, (clip.at - fromTime) * 1000);
-      const timer = setTimeout(() => {
-        clip.audio.currentTime = Math.max(0, offset);
-        clip.audio.play().catch((e) => setStatus(`Could not play character voice: ${e.message}`));
-      }, delay);
-      previewTimers.current.push(timer);
+      const offset = Math.max(0, fromTime - clip.at);
+      if (offset >= clip.buffer.duration) continue;
+      const source = context.createBufferSource();
+      source.buffer = clip.buffer;
+      source.connect(context.destination);
+      clip.source = source;
+      source.start(context.currentTime + Math.max(0, clip.at - fromTime), offset);
     }
   };
 
