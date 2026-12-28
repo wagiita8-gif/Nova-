@@ -5,6 +5,10 @@ import { getVideoMedia } from "../media.js";
 const API = "https://open.tiktokapis.com";
 const STATE_KEY = "tiktok_oauth_state";
 const CONNECTION_KEY = "tiktok_connection";
+let connectedCache = false;
+
+export function isTikTokConnected() { return connectedCache; }
+export async function initializeTikTokConnection() { return getTikTokConnection(); }
 
 function required(name) {
   const value = process.env[name];
@@ -228,3 +232,4 @@ export async function publishTikTokVideo(item, options = {}) {
     uncertain: !["PUBLISH_COMPLETE"].includes(status.status)
   };
 }
+\nexport async function queryTikTokPublishStatus(publishId) {\n  if (!publishId || typeof publishId !== "string" || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });\n  const token = await getTikTokAccessToken();\n  return apiJson("/v2/post/publish/status/fetch/", token, { publish_id: publishId });\n}\n
