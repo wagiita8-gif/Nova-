@@ -297,3 +297,12 @@ a { color:#b5a9ff; }
 .guide-status.available { background:#16a34a25; color:#55c98a; }
 .guide-note { padding:10px; border:1px solid var(--line); border-radius:9px; color:var(--muted); font-size:13px; }
 @media(max-width:520px) { .member-help-panel { right:10px; bottom:72px; padding:13px; } .member-help-layout { grid-template-columns:1fr; } .member-help-layout nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .member-help-fab { right:14px; bottom:14px; } }
+
+
+.member-preferences{margin:18px 0;padding:16px;border:1px solid var(--border,#333);border-radius:14px;background:var(--panel,#171717)}
+.member-preferences h2{margin:0 0 12px;font-size:1rem}
+.member-auto-approve{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.member-auto-approve input{width:20px;height:20px;flex:0 0 auto;margin:2px 0 0;accent-color:var(--accent,#7c5cff)}
+.member-auto-approve span{display:grid;gap:4px}
+.member-auto-approve small,.member-preferences .muted{color:var(--muted,#aaa);line-height:1.5}
+.member-preferences .muted{margin:12px 0 0;font-size:.85rem}
