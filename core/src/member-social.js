@@ -77,10 +77,10 @@ export function createMemberSocial({ connections, env = process.env }) {
       access_token: accessToken,
     }).toString();
     const pages = await jsonRequest(accountsUrl);
-    const candidates = (pages.data || []).filter((page) => page.id && page.access_token);
-    let selected;
-    if (platform === "facebook") selected = candidates.find((page) => !Array.isArray(page.tasks) || page.tasks.some((task) => ["CREATE_CONTENT", "MANAGE"].includes(task))) || candidates[0];
-    else selected = candidates.find((page) => page.instagram_business_account?.id);
+    const candidates = (pages.data || []).filter((page) => page.id && page.access_token && (!Array.isArray(page.tasks) || page.tasks.some((task) => ["CREATE_CONTENT", "MANAGE"].includes(task))));
+    const selected = platform === "facebook"
+      ? candidates[0]
+      : candidates.find((page) => page.instagram_business_account?.id);
     if (!selected) {
       const note = platform === "instagram"
         ? "No linked Instagram professional account was found. Link an Instagram Business or Creator account to a Facebook Page, then connect again."
