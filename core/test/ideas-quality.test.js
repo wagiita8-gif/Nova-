@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { extractJson, validateIdea, similarity, findSimilar, capabilityFacts } from "../src/ideas-quality.js";
+import { platformContentBrief } from "../src/brain.js";
 import { classifyFacebookError } from "../src/platforms/facebook-errors.js";
 
 test("extractJson handles fences and chatter, rejects truncated JSON", () => {
@@ -44,4 +45,14 @@ test("Facebook errors: server errors and Meta's generic codes are 'uncertain' (n
   const perm = classifyFacebookError(403, { error: { code: 200, message: "permission denied" } });
   assert.equal(perm.uncertain, false); assert.equal(perm.note, "permission denied");
   assert.equal(classifyFacebookError(400, {}).ok, false);
+});
+
+
+test("platform content briefs are audience-specific and GitHub rejects decorative image-only content", () => {
+  assert.match(platformContentBrief("facebook"), /community-oriented/);
+  assert.match(platformContentBrief("instagram"), /Every post must have a relevant image or Reel video/);
+  assert.match(platformContentBrief("tiktok"), /short-form video-first/);
+  assert.match(platformContentBrief("youtube"), /actual video asset/);
+  assert.match(platformContentBrief("github"), /NEVER attach or publish a standalone decorative image/);
+  assert.match(platformContentBrief("github"), /narrated video or a video with an appropriate music track/);
 });
