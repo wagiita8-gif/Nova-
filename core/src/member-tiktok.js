@@ -36,7 +36,7 @@ export function createMemberTikTok({ connections }) {
     url.search = new URLSearchParams({
       client_key: required("TIKTOK_CLIENT_KEY"),
       response_type: "code",
-      scope: "user.info.basic,video.publish,video.upload",
+      scope: "user.info.basic,video.upload",
       redirect_uri: redirectUri(),
       state,
     }).toString();
@@ -108,34 +108,20 @@ export function createMemberTikTok({ connections }) {
   }
 
   async function publishVideo(userId, item, options = {}) {
-    if (options.consent !== true) throw Object.assign(new Error("Confirm this exact video and caption before sending it to TikTok."), { statusCode: 400 });
-    if (!item?.id || !item.approved || !item.payload?.platforms?.includes("tiktok")) throw Object.assign(new Error("Approve a TikTok draft in your workspace before publishing."), { statusCode: 400 });
+    if (options.consent !== true) throw Object.assign(new Error("Confirm this exact video and caption before uploading it to TikTok."), { statusCode: 400 });
+    if (!item?.id || !item.approved || !item.payload?.platforms?.includes("tiktok")) throw Object.assign(new Error("Approve a TikTok draft in your workspace before uploading."), { statusCode: 400 });
     const media = await getVideoMedia(item.id);
     if (!media?.data?.length) throw Object.assign(new Error("Attach an MP4 or MOV video to this draft first."), { statusCode: 400 });
     if (media.data.length > 64 * 1024 * 1024) throw Object.assign(new Error("This video exceeds TikTok's single-chunk upload limit of 64 MB."), { statusCode: 400 });
     const token = await accessToken(userId);
-    const creatorResponse = await fetch(API + "/v2/post/publish/creator_info/query/", {
+    const initResponse = await fetch(API + "/v2/post/publish/inbox/video/init/", {
       method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
-      body: "{}", signal: AbortSignal.timeout(20000),
-    });
-    const creatorData = await creatorResponse.json().catch(() => ({}));
-    if (!creatorResponse.ok || creatorData.error?.code !== "ok") throw Object.assign(new Error(creatorData.error?.message || "Could not read TikTok creator publishing settings."), { statusCode: 502 });
-    const privacy = String(options.privacyLevel || "");
-    if (!Array.isArray(creatorData.data?.privacy_level_options) || !creatorData.data.privacy_level_options.includes(privacy)) {
-      throw Object.assign(new Error("Choose a privacy level currently allowed by the connected TikTok account."), { statusCode: 400 });
-    }
-    const title = String(item.payload.caption || item.payload.title || "").slice(0, 2200);
-    const initResponse = await fetch(API + "/v2/post/publish/video/init/", {
-      method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
-      body: JSON.stringify({
-        post_info: { title, privacy_level: privacy, disable_comment: options.disableComment === true, disable_duet: options.disableDuet === true, disable_stitch: options.disableStitch === true, brand_content_toggle: false, brand_organic_toggle: false },
-        source_info: { source: "FILE_UPLOAD", video_size: media.data.length, chunk_size: media.data.length, total_chunk_count: 1 },
-      }),
+      body: JSON.stringify({ source_info: { source: "FILE_UPLOAD", video_size: media.data.length, chunk_size: media.data.length, total_chunk_count: 1 } }),
       signal: AbortSignal.timeout(30000),
     });
     const initData = await initResponse.json().catch(() => ({}));
     if (!initResponse.ok || initData.error?.code !== "ok" || !initData.data?.publish_id || !initData.data?.upload_url) {
-      throw Object.assign(new Error(initData.error?.message || "TikTok did not initialize the video upload."), { statusCode: 502 });
+      throw Object.assign(new Error(initData.error?.message || "TikTok did not initialize the draft upload."), { statusCode: 502 });
     }
     let upload;
     try {
@@ -145,26 +131,14 @@ export function createMemberTikTok({ connections }) {
         body: media.data, signal: AbortSignal.timeout(120000),
       });
     } catch {
-      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "The TikTok upload connection was interrupted. Check TikTok before retrying this draft." };
+      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "The TikTok upload connection was interrupted. Check your TikTok inbox before retrying." };
     }
-    if (!upload.ok) return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok returned an upload error. Check TikTok before retrying this draft." };
-    let statusResponse;
-    try {
-      statusResponse = await fetch(API + "/v2/post/publish/status/fetch/", {
-        method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json; charset=UTF-8" },
-        body: JSON.stringify({ publish_id: initData.data.publish_id }), signal: AbortSignal.timeout(20000),
-      });
-    } catch {
-      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok accepted the upload but its final status could not be checked. Verify in TikTok before retrying." };
+    if (!upload.ok) return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok returned an upload error. Check your TikTok inbox before retrying." };
+    const result = await checkPublishStatus(userId, initData.data.publish_id);
+    if (result.status === "SEND_TO_USER_INBOX") {
+      return { ok: true, publishId: initData.data.publish_id, status: result.status, note: "Video uploaded to your TikTok inbox as a draft. Open TikTok, review it, then finish and publish it there." };
     }
-    const statusData = await statusResponse.json().catch(() => ({}));
-    if (!statusResponse.ok || statusData.error?.code !== "ok") {
-      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok accepted the upload but NOVA could not confirm its final status. Check TikTok before retrying." };
-    }
-    const current = statusData.data?.status || "PROCESSING";
-    if (current === "PUBLISH_COMPLETE") return { ok: true, publishId: initData.data.publish_id, status: current, note: "TikTok confirmed publication." };
-    if (current === "FAILED") return { ok: false, permanent: true, publishId: initData.data.publish_id, status: current, note: statusData.data?.fail_reason || "TikTok could not publish this video." };
-    return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: current, note: "TikTok accepted the video. Processing may continue; check TikTok before attempting another upload." };
+    return result;
   }
 
   async function checkPublishStatus(userId, publishId) {
@@ -177,7 +151,8 @@ export function createMemberTikTok({ connections }) {
     const data = await response.json().catch(() => ({}));
     if (!response.ok || data.error?.code !== "ok") throw Object.assign(new Error(data.error?.message || "TikTok status check failed."), { statusCode: 502 });
     const status = data.data?.status || "PROCESSING";
-    if (status === "PUBLISH_COMPLETE") return { ok: true, publishId, status, note: "TikTok confirmed publication." };
+    if (status === "SEND_TO_USER_INBOX") return { ok: true, publishId, status, note: "TikTok received your video draft. Open the TikTok inbox notification to review and publish it." };
+    if (status === "PUBLISH_COMPLETE") return { ok: true, publishId, status, note: "The TikTok draft has now been published from TikTok." };
     if (status === "FAILED") return { ok: false, permanent: true, publishId, status, note: data.data?.fail_reason || "TikTok could not publish this video." };
     return { ok: false, uncertain: true, publishId, status, note: "TikTok is still processing this video. Do not upload it again yet." };
   }
