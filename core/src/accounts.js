@@ -8,6 +8,7 @@ const clean = (e) => String(e || "").trim().toLowerCase();
 
 export const MEMBER_ROUTES = [
   ["GET", /^\/api\/member\/settings$/], ["PUT", /^\/api\/member\/settings$/],
+  ["GET", /^\/api\/member\/queue$/], ["POST", /^\/api\/member\/queue$/], ["POST", /^\/api\/member\/queue\/[\w-]+\/approve$/],
   ["GET", /^\/api\/studio\/my-images$/], ["POST", /^\/api\/studio\/my-images$/], ["DELETE", /^\/api\/studio\/my-images\/[\w-]+$/],
   ["GET", /^\/api\/studio\/(projects|videos)$/], ["GET", /^\/api\/studio\/(projects|videos)\/[\w-]+$/],
   ["POST", /^\/api\/studio\/projects(\/preview)?$/], ["POST", /^\/api\/studio\/projects\/[\w-]+\/render$/],
