@@ -134,7 +134,14 @@ export function createMemberTikTok({ connections }) {
       return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "The TikTok upload connection was interrupted. Check your TikTok inbox before retrying." };
     }
     if (!upload.ok) return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok returned an upload error. Check your TikTok inbox before retrying." };
-    const result = await checkPublishStatus(userId, initData.data.publish_id);
+    let result;
+    try {
+      result = await checkPublishStatus(userId, initData.data.publish_id);
+    } catch {
+      // The video PUT already succeeded. A status API/network failure must not mark
+      // this as a failed upload or invite the member to send the same video twice.
+      return { ok: false, uncertain: true, publishId: initData.data.publish_id, status: "UNKNOWN", note: "TikTok received the video upload, but NOVA could not confirm its status. Check the TikTok inbox or use Check TikTok status before trying again." };
+    }
     if (result.status === "SEND_TO_USER_INBOX") {
       return { ok: true, publishId: initData.data.publish_id, status: result.status, note: "Video uploaded to your TikTok inbox as a draft. Open TikTok, review it, then finish and publish it there." };
     }
