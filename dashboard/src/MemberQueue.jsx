@@ -9,8 +9,7 @@ export function MemberQueue({ call, setNotice }) {
   const [selected, setSelected] = useState(["tiktok"]);
   const [videoFile, setVideoFile] = useState(null);
   const [uploadId, setUploadId] = useState("");
-  const [privacy, setPrivacy] = useState("SELF_ONLY");
-  const [consent, setConsent] = useState({});
+    const [consent, setConsent] = useState({});
   const [busy, setBusy] = useState(false);
 
   const refresh = () => call("/api/member/queue").then(setItems).catch((error) => setNotice(error.message));
@@ -66,12 +65,12 @@ export function MemberQueue({ call, setNotice }) {
 
   const publishTikTok = async (item) => {
     if (!consent[item.id]) { setNotice("Confirm that you reviewed this video and caption before publishing."); return; }
-    if (!window.confirm("Send this video and caption to the TikTok account connected to your workspace?")) return;
+    if (!window.confirm("Send this video draft to the TikTok account connected to your workspace?")) return;
     setBusy(true);
     try {
       const result = await call("/api/member/queue/" + item.id + "/publish/tiktok", "POST", { consent: true, privacyLevel: privacy });
       await refresh();
-      setNotice(result.result?.note || "TikTok accepted the publishing request. Check the status before retrying.");
+      setNotice(result.result?.note || "TikTok accepted the upload request. Check the status before retrying.");
     } catch (error) { setNotice(error.message); await refresh(); }
     finally { setBusy(false); }
   };
@@ -89,7 +88,7 @@ export function MemberQueue({ call, setNotice }) {
     <div className="member-draft-list">
       {!items.length && <p>No drafts yet. Your saved drafts will appear here.</p>}
       {items.map((item) => <article className="member-draft-card" key={item.id}>
-        <div className="member-draft-meta"><strong>{item.payload.title}</strong><span>{item.status === "needs_approval" ? "Awaiting your approval" : item.status === "approved" ? "Approved · not published" : item.status === "publishing" ? "Sending to TikTok…" : item.status === "published" ? "Published" : item.status === "processing" ? "TikTok processing · verify before retrying" : item.status === "failed" ? "Publishing failed" : item.status}</span></div>
+        <div className="member-draft-meta"><strong>{item.payload.title}</strong><span>{item.status === "needs_approval" ? "Awaiting your approval" : item.status === "approved" ? "Approved · not published" : item.status === "publishing" ? "Sending to TikTok…" : item.status === "published" ? "Published from TikTok" : item.status === "uploaded_to_inbox" ? "Draft sent to TikTok inbox" : item.status === "processing" ? "TikTok processing · verify before retrying" : item.status === "failed" ? "Upload failed" : item.status}</span></div>
         <p>{item.payload.caption}</p>
         <small>{(item.payload.platforms || []).join(" · ")}{item.payload.media?.type === "video" ? " · Video attached" : ""}</small>
         {item.status === "needs_approval" && <button type="button" disabled={busy} onClick={() => approve(item.id)}>Approve draft</button>}
@@ -98,10 +97,10 @@ export function MemberQueue({ call, setNotice }) {
           <label className="member-publish-consent"><input type="checkbox" checked={!!consent[item.id]} onChange={(event) => setConsent((current) => ({ ...current, [item.id]: event.target.checked }))} />I reviewed this video, caption and privacy setting, and authorize this post.</label>
           <button type="button" disabled={busy || !consent[item.id]} onClick={() => publishTikTok(item)}>Publish to my TikTok</button>
         </div>}
-        {item.status === "processing" && item.publish_result?.publishId && <button type="button" disabled={busy} onClick={() => checkTikTokStatus(item)}>Check TikTok status</button>}
+        {["processing", "uploaded_to_inbox"].includes(item.status) && item.publish_result?.publishId && <button type="button" disabled={busy} onClick={() => checkTikTokStatus(item)}>Check TikTok status</button>}
         {item.publish_result?.note && <small>{item.publish_result.note}</small>}
       </article>)}
     </div>
-    <p className="member-queue-disclaimer">Auto-approve controls draft approval only. Publishing is a separate action and requires your explicit confirmation. TikTok video publishing is available; Facebook, Instagram and YouTube member publishing are still being built. Scheduling is not enabled yet.</p>
+    <p className="member-queue-disclaimer">Auto-approve controls draft approval only. Publishing is a separate action and requires your explicit confirmation. TikTok draft uploads are available; Facebook, Instagram and YouTube member publishing are still being built. Scheduling is not enabled yet.</p>
   </section>;
 }
