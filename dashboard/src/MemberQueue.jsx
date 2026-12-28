@@ -93,7 +93,7 @@ export function MemberQueue({ call, setNotice }) {
         <small>{(item.payload.platforms || []).join(" · ")}{item.payload.media?.type === "video" ? " · Video attached" : ""}</small>
         {item.status === "needs_approval" && <button type="button" disabled={busy} onClick={() => approve(item.id)}>Approve draft</button>}
         {item.status === "approved" && item.payload.media?.type === "video" && (item.payload.platforms || []).includes("tiktok") && <div className="member-publish-controls">
-          <label>Privacy<select value={privacy} onChange={(event) => setPrivacy(event.target.value)}><option value="SELF_ONLY">Only me</option><option value="MUTUAL_FOLLOW_FRIENDS">Friends</option><option value="PUBLIC_TO_EVERYONE">Everyone</option></select></label>
+
           <label className="member-publish-consent"><input type="checkbox" checked={!!consent[item.id]} onChange={(event) => setConsent((current) => ({ ...current, [item.id]: event.target.checked }))} />I reviewed this video and caption, and authorize sending this draft to my TikTok inbox.</label>
           <button type="button" disabled={busy || !consent[item.id]} onClick={() => publishTikTok(item)}>Send draft to TikTok inbox</button>
         </div>}
