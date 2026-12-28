@@ -11,7 +11,7 @@ export const call = async (path, method = "GET", body) => {
   const isBinary = typeof Blob !== "undefined" && body instanceof Blob;
   const headers = { ...(isBinary ? { "Content-Type": body.type || "application/octet-stream", "X-File-Name": encodeURIComponent(body.name || "nova-video.mp4") } : body === undefined ? {} : { "Content-Type": "application/json" }), ...(key ? { Authorization: `Bearer ${key}` } : {}) };
   const response = await fetch(API + path, {
-    method, headers, credentials: "include",
+    method, headers,
     body: body === undefined ? undefined : isBinary ? body : JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
