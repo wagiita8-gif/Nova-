@@ -38,6 +38,10 @@ import { createUserImages } from "./studio/user-images.js";
 import { resolveFfmpeg } from "./studio/diagnostics.js";
 import { verifyPublicMediaUrl } from "./media-signing.js";
 import { createAccounts, MEMBER_ROUTES } from "./accounts.js";
+import { createMemberWorkspace } from "./member-workspace.js";
+import { createMemberConnections } from "./member-connections.js";
+import { createMemberTikTok } from "./member-tiktok.js";
+import { createMemberSocial } from "./member-social.js";
 import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
@@ -56,9 +60,14 @@ app.use(cors({ origin(origin, callback) {
   return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
 } }));
 const accounts = createAccounts({ db: { query: dbQuery } });
+const memberWorkspace = createMemberWorkspace({ db: { query: dbQuery }, media: { saveVideoUpload, hasVideoUpload, consumeVideoUpload } });
+const memberConnections = createMemberConnections({ db: { query: dbQuery } });
+const memberTikTok = createMemberTikTok({ connections: memberConnections });
+const memberSocial = createMemberSocial({ connections: memberConnections });
 app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })); // API key check first; fails closed when NOVA_API_KEY is missing
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
+app.use("/api/member/queue/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
@@ -68,6 +77,7 @@ const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
 
 const aiLimit = createRateLimiter({ windowMs: 60_000, max: 30 }); // routes that spend AI quota or money
 const syncLimit = createRateLimiter({ windowMs: 60_000, max: 10 }); // routes that spend Facebook API quota
+const oauthLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 12 }); // member OAuth initiation
 
 async function publish(item) { return approveAndSchedule(item); }
 
@@ -104,9 +114,16 @@ app.get("/api/platforms/tiktok/status", route(async (req, res) => res.json(await
 app.post("/api/platforms/tiktok/connect", route(async (req, res) => res.json(await beginTikTokOAuth())));
 app.get("/api/platforms/tiktok/callback", route(async (req, res) => {
   if (req.query.error) return res.status(400).send("TikTok authorization was not completed. You can close this page and try again in NOVA.");
-  await completeTikTokOAuth({ code: String(req.query.code || ""), state: String(req.query.state || "") });
+  const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
+  if (callback.state.startsWith("tiktok.")) {
+    const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
+    if (!dashboard) return res.status(503).send("NOVA dashboard URL is not configured.");
+    const query = new URLSearchParams({ member_oauth: "tiktok", code: callback.code, state: callback.state });
+    return res.redirect(303, dashboard.replace(/\/$/, "") + "/?" + query.toString());
+  }
+  await completeTikTokOAuth(callback);
   const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
-  res.redirect(303, dashboard ? `${dashboard.replace(/\/$/, "")}/?tiktok=connected` : "/");
+  res.redirect(303, dashboard ? dashboard.replace(/\/$/, "") + "/?tiktok=connected" : "/");
 }));
 app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.json(await queryTikTokCreatorInfo())));
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
@@ -173,6 +190,84 @@ const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
 app.post("/api/auth/login", loginLimit, route(async (req, res) => res.json(await accounts.login(req.body || {}))));
 app.post("/api/auth/register", loginLimit, route(async (req, res) => res.status(201).json(await accounts.register(req.body || {}))));
 app.post("/api/auth/invite", route(async (req, res) => res.json(accounts.invite(req.body?.email))));
+app.get("/api/member/settings", route(async (req, res) => res.json(await memberWorkspace.get(req.userId))));
+app.put("/api/member/settings", route(async (req, res) => res.json(await memberWorkspace.update(req.userId, req.body || {}))));
+app.get("/api/member/queue", route(async (req, res) => res.json(await memberWorkspace.listQueue(req.userId))));
+app.post("/api/member/queue", route(async (req, res) => res.status(201).json(await memberWorkspace.createQueueItem(req.userId, req.body || {}))));
+app.post("/api/member/queue/video-upload", syncLimit, route(async (req, res) => {
+  if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: "Upload an MP4 or MOV video file directly." });
+  const filenameHeader = String(req.get("x-file-name") || "nova-member-video.mp4");
+  let filename = "nova-member-video.mp4";
+  try { filename = decodeURIComponent(filenameHeader).slice(0, 180) || filename; } catch { /* use safe default */ }
+  const asset = await memberWorkspace.uploadVideo(req.userId, { mimeType: req.get("content-type"), filename, data: req.body });
+  res.status(201).json(asset);
+}));
+app.post("/api/member/queue/:id/approve", route(async (req, res) => res.json(await memberWorkspace.approveQueueItem(req.userId, req.params.id))));
+app.post("/api/member/queue/:id/publish/tiktok", syncLimit, route(async (req, res) => {
+  const item = await memberWorkspace.claimPublish(req.userId, req.params.id);
+  try {
+    const result = await memberTikTok.publishVideo(req.userId, item, req.body || {});
+    const updated = await memberWorkspace.recordPublishResult(req.userId, item.id, result);
+    res.status(result.uncertain ? 202 : 200).json({ item: updated, result });
+  } catch (error) {
+    await memberWorkspace.recordPublishResult(req.userId, item.id, { ok: false, permanent: true, note: error.message });
+    throw error;
+  }
+}));
+app.post("/api/member/queue/:id/publish/tiktok/status", syncLimit, route(async (req, res) => {
+  const item = await memberWorkspace.getQueueItem(req.userId, req.params.id);
+  const publishId = item?.publish_result?.publishId;
+  if (!publishId) return res.status(404).json({ error: "No TikTok publishing record exists for this draft." });
+  const result = await memberTikTok.checkPublishStatus(req.userId, publishId);
+  const updated = await memberWorkspace.refreshPublishResult(req.userId, item.id, result);
+  res.json({ item: updated, result });
+}));
+app.get("/api/member/connections", route(async (req, res) => res.json(await memberConnections.list(req.userId))));
+app.delete("/api/member/connections/:platform", route(async (req, res) => res.json(await memberConnections.disconnect(req.userId, req.params.platform))));
+app.get("/api/member/platforms/tiktok/status", route(async (req, res) => res.json(await memberTikTok.status(req.userId))));
+app.post("/api/member/platforms/tiktok/connect", oauthLimit, route(async (req, res) => res.json(await memberTikTok.begin(req.userId, String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/facebook/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "facebook", String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/instagram/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "instagram", String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/youtube/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginYouTube(req.userId, String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/tiktok/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberTikTok.complete({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, req.userId);
+  if (!result) return res.status(400).json({ error: "This TikTok connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "tiktok", connected: true, metadata: result.metadata });
+}));
+app.post("/api/member/platforms/facebook/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberSocial.completeMeta({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, "facebook", req.userId);
+  if (!result) return res.status(400).json({ error: "This Facebook connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "facebook", connected: true, metadata: result.metadata });
+}));
+app.post("/api/member/platforms/instagram/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberSocial.completeMeta({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, "instagram", req.userId);
+  if (!result) return res.status(400).json({ error: "This Instagram connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "instagram", connected: true, metadata: result.metadata });
+}));
+app.post("/api/member/platforms/youtube/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberSocial.completeYouTube({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, req.userId);
+  if (!result) return res.status(400).json({ error: "This YouTube connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "youtube", connected: true, metadata: result.metadata });
+}));
+app.get("/api/member/platforms/meta/callback", route(async (req, res) => {
+  if (req.query.error) return res.status(400).send("Meta authorization was not completed. Return to NOVA and try again.");
+  const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
+  const platform = callback.state.split(".")[0];
+  if (!["facebook", "instagram"].includes(platform)) return res.status(400).send("Invalid Meta connection state.");
+  const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
+  if (!dashboard) return res.status(503).send("NOVA dashboard URL is not configured.");
+  const query = new URLSearchParams({ member_oauth: platform, code: callback.code, state: callback.state });
+  res.redirect(303, dashboard.replace(/\/$/, "") + "/?" + query.toString());
+}));
+app.get("/api/member/platforms/youtube/callback", route(async (req, res) => {
+  if (req.query.error) return res.status(400).send("Google authorization was not completed. Return to NOVA and try again.");
+  const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
+  if (!callback.state.startsWith("youtube.")) return res.status(400).send("Invalid YouTube connection state.");
+  const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
+  if (!dashboard) return res.status(503).send("NOVA dashboard URL is not configured.");
+  const query = new URLSearchParams({ member_oauth: "youtube", code: callback.code, state: callback.state });
+  res.redirect(303, dashboard.replace(/\/$/, "") + "/?" + query.toString());
+}));
 app.get("/api/studio/my-images", route(async (req, res) => res.json(await studioUserImages.list(req.userId))));
 app.post("/api/studio/my-images", syncLimit, route(async (req, res) => res.status(201).json(await studioUserImages.upload(req.body || {}, req.userId))));
 app.delete("/api/studio/my-images/:id", route(async (req, res) => res.json(await studioUserImages.remove(req.params.id, req.userId))));

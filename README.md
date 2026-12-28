@@ -18,7 +18,10 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - One-day-ahead content preparation and per-platform scheduling using `Africa/Nairobi` by default.
 - Publishing pause switch, auto-approval setting, job retry handling and duplicate-job constraints.
 - Stale in-flight publish jobs are marked `needs_review` instead of being blindly retried. The dashboard offers a manual retry only after the user confirms they checked that the platform did not publish the item.
-- Facebook Page publishing remains available through the existing `FB_PAGE_TOKEN` configuration.
+- Facebook Page publishing remains available through the owner's existing `FB_PAGE_TOKEN` configuration.
+- Invite-only member accounts now have isolated publishing preferences and private draft queues; member auto-approve defaults ON and is independent from the owner's setting.
+- Invitees can independently authorize their own Facebook Page, linked Instagram professional account, TikTok account and YouTube channel through platform OAuth. Each member's credentials are encrypted separately in PostgreSQL and never returned to the dashboard.
+- Invitee TikTok supports sending a reviewed MP4/MOV video to the user's TikTok inbox as a draft; the user finishes and publishes it inside TikTok.
 - Instagram single-image Feed publishing is implemented for the linked professional account, using the same Facebook Page token and the `instagram_content_publish` permission.
 - Instagram media is served through short-lived HMAC-signed URLs and converted to a square JPEG copy; the stored original used by Facebook is unchanged.
 - Studio Videos can assemble 1–8 approved images into a vertical MP4 with optional original NOVA-generated music; it requires the FFmpeg self-test to pass.
@@ -31,7 +34,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 ## Important limitations — not represented as complete
 
 - Facebook personal-profile publishing is not implemented. The Facebook adapter is for Pages only.
-- TikTok publishing remains an unavailable stub. Instagram currently supports single-image Feed posts only; Reels, Stories, carousels, DMs and Instagram comment automation are not included in this update.
+- Invitee Facebook, Instagram and YouTube OAuth connections are implemented, but their member publishing workflows are not yet enabled. TikTok member uploads use the `video.upload` draft flow; they do not directly publish to a profile. Automatic member scheduling is not implemented. Platform app review, OAuth verification and permission grants remain controlled by Meta, TikTok and Google.
 - YouTube upload integration is not implemented.
 - WhatsApp integration is for the WhatsApp Business Cloud API. It is not an automation bridge for an ordinary personal WhatsApp app/account. Meta Business setup, webhook registration and permissions are required.
 - Facebook Messenger and Instagram DM integrations are not implemented.
@@ -41,7 +44,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - External AI conversation histories can be imported through the JSON import endpoint. It accepts NOVA's generic message format, ChatGPT export conversation objects with a `mapping`, and message arrays such as `chat_messages` where available. Import is a snapshot, not live synchronization.
 - The chat tool layer supports explicit commands for publishing, projects and tasks. It is not yet a general autonomous agent with unrestricted natural-language tool calling, automatic memory extraction, proactive planning or push reminders.
 - Android offline wake-word detection, automatic startup after reboot, floating overlay, accessibility interaction, screen understanding, contact sync and system-level device automation are not implemented. The voice foreground service starts only after a visible user tap; wake-phrase detection relies on the configured Android speech-recognition provider, which may need network access. Background/lock-screen behavior depends on Android and device-manufacturer policies and must be tested on the target phone.
-- Authentication is a single-owner API-key gate, not a multi-user login/account system. Do not expose the backend publicly without a strong secret and HTTPS.
+- Owner APIs remain protected by the NOVA API key. Invitees use invite-only email/password accounts with member-scoped Studio projects, publishing preferences, draft queues and TikTok credentials. Other owner APIs remain unavailable to invitees; some global conversation and analytics features are still owner-only.
 - Conversation data is stored in PostgreSQL. At-rest encryption, per-contact consent workflows, configurable retention policies and multi-user isolation still need further work.
 
 ## Requirements
@@ -49,7 +52,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Node.js 20 or newer
 - PostgreSQL (Neon is supported)
 - An AI provider API key for chat/content generation
-- Optional WhatsApp Business Cloud API credentials
+- Optional Meta, TikTok and Google OAuth credentials for invitee connections; optional WhatsApp Business Cloud API credentials
 
 ## Run the backend
 
@@ -88,6 +91,9 @@ See `core/.env.example`. Important variables:
 - `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL`
 - `NODE_ENV`, `NOVA_API_KEY`, `DASHBOARD_ORIGIN`
 - `FB_DESTINATION`, `FB_PAGE_ID`, `FB_PAGE_TOKEN`, `FB_API_VERSION`
+- `META_APP_ID`, `META_APP_SECRET`, `META_MEMBER_REDIRECT_URI` for invitee Facebook/Instagram OAuth
+- `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `YOUTUBE_MEMBER_REDIRECT_URI` for invitee YouTube OAuth
+- `NOVA_MEMBER_TOKEN_ENCRYPTION_KEY` (32-byte base64 or 64-character hex) for encrypted invitee social tokens
 - `INSTAGRAM_ENABLED`, `INSTAGRAM_ACCOUNT_ID`; Instagram reuses `FB_PAGE_TOKEN` and the linked `FB_PAGE_ID`
 - `NOVA_PUBLIC_URL` (optional when Render provides `RENDER_EXTERNAL_URL`); `MEDIA_URL_SECRET` (optional, defaults to `NOVA_API_KEY`)
 - `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `META_GRAPH_VERSION`, `META_APP_SECRET`

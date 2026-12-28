@@ -276,3 +276,71 @@ a { color:#b5a9ff; }
 .queue-filter-note { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
 .text-button { padding:2px 5px; border:0; background:transparent; color:var(--accent); text-decoration:underline; }
 .empty-state { padding:18px; border:1px dashed var(--line); border-radius:12px; color:var(--muted); text-align:center; }
+
+
+/* Invitee quick-guide launcher and panel */
+.member-help-fab { position:fixed; right:20px; bottom:20px; z-index:30; display:flex; align-items:center; gap:9px; padding:12px 16px; border:1px solid var(--accent); border-radius:999px; background:var(--accent); color:#11170a; font-weight:800; box-shadow:0 8px 28px #0008; }
+.member-help-fab span:first-child { display:grid; place-items:center; width:22px; height:22px; border:1.5px solid currentColor; border-radius:50%; }
+.member-help-panel { position:fixed; right:20px; bottom:78px; z-index:29; width:min(620px,calc(100vw - 28px)); max-height:min(72vh,680px); overflow:auto; padding:18px; border:1px solid var(--line); border-radius:18px; background:var(--card); color:var(--text); box-shadow:0 18px 60px #000a; }
+.member-help-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.member-help-header h2 { margin:4px 0 0; }
+.member-help-layout { display:grid; grid-template-columns:minmax(145px,.8fr) minmax(0,1.5fr); gap:16px; }
+.member-help-layout nav { position:static; display:flex; flex-direction:column; overflow:visible; padding:0; margin:0; background:transparent; }
+.member-help-layout nav button { text-align:left; white-space:normal; border:1px solid var(--line); border-radius:10px; padding:9px; }
+.member-help-layout nav button.active { border-color:var(--accent); background:var(--soft); color:var(--text); }
+.member-help-layout nav button small { display:block; margin-top:4px; color:var(--muted); font-size:10px; }
+.member-help-layout article { min-width:0; }
+.member-help-layout article h3 { margin:10px 0; }
+.member-help-layout ol { padding-left:22px; line-height:1.6; }
+.member-help-layout li { margin:0 0 10px; }
+.guide-status { display:inline-block; padding:4px 8px; border-radius:999px; background:#6b728033; color:var(--muted); font-size:11px; font-weight:800; }
+.guide-status.available { background:#16a34a25; color:#55c98a; }
+.guide-note { padding:10px; border:1px solid var(--line); border-radius:9px; color:var(--muted); font-size:13px; }
+@media(max-width:520px) { .member-help-panel { right:10px; bottom:72px; padding:13px; } .member-help-layout { grid-template-columns:1fr; } .member-help-layout nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .member-help-fab { right:14px; bottom:14px; } }
+
+
+.member-preferences{margin:18px 0;padding:16px;border:1px solid var(--border,#333);border-radius:14px;background:var(--panel,#171717)}
+.member-preferences h2{margin:0 0 12px;font-size:1rem}
+.member-auto-approve{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.member-auto-approve input{width:20px;height:20px;flex:0 0 auto;margin:2px 0 0;accent-color:var(--accent,#7c5cff)}
+.member-auto-approve span{display:grid;gap:4px}
+.member-auto-approve small,.member-preferences .muted{color:var(--muted,#aaa);line-height:1.5}
+.member-preferences .muted{margin:12px 0 0;font-size:.85rem}
+
+
+.member-queue{display:grid;gap:16px;margin:20px 0}
+.member-queue-heading,.member-draft-meta{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.member-queue-heading h2{margin:0}.member-queue-heading p,.member-queue-disclaimer{margin:4px 0 0;color:var(--muted,#aaa);font-size:.88rem;line-height:1.5}
+.member-draft-form,.member-draft-card{display:grid;gap:12px;padding:16px;border:1px solid var(--border,#333);border-radius:14px;background:var(--panel,#171717)}
+.member-draft-form>label{display:grid;gap:6px}
+.member-draft-form input:not([type=checkbox]),.member-draft-form textarea{width:100%;box-sizing:border-box}
+.member-draft-form fieldset{display:flex;flex-wrap:wrap;gap:12px;border:1px solid var(--border,#444);border-radius:10px}
+.member-draft-form fieldset label{display:flex;align-items:center;gap:6px;text-transform:capitalize}
+.member-draft-list{display:grid;gap:10px}
+.member-draft-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.member-draft-card small,.member-draft-meta span{color:var(--muted,#aaa);font-size:.82rem}
+.member-draft-meta{align-items:flex-start;flex-wrap:wrap}
+.member-draft-card button{justify-self:start}
+
+
+.member-connections{display:grid;gap:14px;margin:20px 0}
+.member-connections h2{margin:0}.member-connections>div>p,.member-connection-note{color:var(--muted,#aaa);font-size:.9rem;line-height:1.5}
+.member-connection-card{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;border:1px solid var(--border,#333);border-radius:14px;background:var(--panel,#171717)}
+.member-connection-card p{margin:5px 0;color:var(--muted,#aaa);font-size:.9rem}
+.member-connection-card small,.member-connection-card.unavailable span{color:var(--muted,#aaa);font-size:.82rem}
+.member-connection-card.unavailable{opacity:.8}
+.member-connection-note{margin:0}
+
+
+.member-draft-form input[type=file]{max-width:100%;font-size:.9rem}
+.member-publish-controls{display:grid;gap:10px;padding-top:10px;border-top:1px solid var(--border,#333)}
+.member-publish-controls>label:first-child{display:flex;gap:8px;max-width:none}
+.member-publish-consent{display:flex;align-items:flex-start;gap:8px;font-size:.88rem;line-height:1.45}
+.member-publish-consent input{margin-top:3px}
+
+.member-connection-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:14px}
+.member-connection-card{display:flex;flex-direction:column;gap:10px;min-width:0}
+.member-connection-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.member-connected,.member-not-connected{font-size:.78rem;padding:4px 8px;border-radius:999px;background:var(--surface-2,#202020)}
+.member-connected{color:#55c98a}.member-not-connected{color:var(--muted,#999)}
+.member-account-label{overflow-wrap:anywhere;opacity:.8}
