@@ -42,7 +42,7 @@ import { createMemberWorkspace } from "./member-workspace.js";
 import { createMemberConnections } from "./member-connections.js";
 import { createMemberTikTok } from "./member-tiktok.js";
 import { createMemberSocial } from "./member-social.js";
-import { createAuthGate, createRateLimiter, safeEqual } from "./auth.js";
+import { createAuthGate, createRateLimiter } from "./auth.js";
 import { buildIdeaContext } from "./content-context.js";
 import { runCommentAutopilot, getAutopilotOverview, setAutopilotSettings, listAutomation, approveAutomation, dismissAutomation } from "./comment-autopilot.js";
 import { ensureFacebookCommentsSchema, syncFacebookComments, listFacebookComments, getFacebookCommentThread, draftFacebookCommentReply, replyToFacebookComment, getFacebookCommentSyncStatus } from "./facebook-comments.js";
@@ -58,7 +58,7 @@ const allowedOrigins = (process.env.DASHBOARD_ORIGIN || "").split(",").map((x) =
 app.use(cors({ origin(origin, callback) {
   if (!origin || process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin) || allowedOrigins.includes(origin)) return callback(null, true);
   return callback(Object.assign(new Error("Origin not allowed by CORS. Set DASHBOARD_ORIGIN to your dashboard URL."), { statusCode: 403 }));
-} }, credentials: true }));
+} }));
 const accounts = createAccounts({ db: { query: dbQuery } });
 const memberWorkspace = createMemberWorkspace({ db: { query: dbQuery }, media: { saveVideoUpload, hasVideoUpload, consumeVideoUpload } });
 const memberConnections = createMemberConnections({ db: { query: dbQuery } });
@@ -69,18 +69,6 @@ app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use("/api/member/queue/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
-
-const oauthCookieOptions = (path) => ({ httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path, maxAge: 10 * 60 * 1000 });
-function readCookie(req, name) {
-  const prefix = name + "=";
-  for (const part of String(req.headers.cookie || "").split(";")) {
-    const value = part.trim();
-    if (value.startsWith(prefix)) {
-      try { return decodeURIComponent(value.slice(prefix.length)); } catch { return null; }
-    }
-  }
-  return null;
-}
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
   const status = e.statusCode || 500;
@@ -125,22 +113,17 @@ app.post("/api/platforms/instagram/check", route(async (req, res) => res.json(aw
 app.get("/api/platforms/tiktok/status", route(async (req, res) => res.json(await getTikTokConnection())));
 app.post("/api/platforms/tiktok/connect", route(async (req, res) => res.json(await beginTikTokOAuth())));
 app.get("/api/platforms/tiktok/callback", route(async (req, res) => {
-  const memberCookieName = "nova_member_oauth_tiktok";
-  const memberStateCookie = readCookie(req, memberCookieName);
-  if (memberStateCookie) res.clearCookie(memberCookieName, oauthCookieOptions("/api/platforms/tiktok/callback"));
   if (req.query.error) return res.status(400).send("TikTok authorization was not completed. You can close this page and try again in NOVA.");
   const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
-  let memberResult = null;
-  if (memberStateCookie) {
-    if (!safeEqual(memberStateCookie, callback.state)) return res.status(400).send("This TikTok connection must be completed in the browser that started it.");
-    memberResult = await memberTikTok.complete(callback);
-    if (!memberResult) return res.status(400).send("This member connection link has expired or was already used.");
-  } else {
-    await completeTikTokOAuth(callback);
+  if (callback.state.startsWith("tiktok.")) {
+    const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
+    if (!dashboard) return res.status(503).send("NOVA dashboard URL is not configured.");
+    const query = new URLSearchParams({ member_oauth: "tiktok", code: callback.code, state: callback.state });
+    return res.redirect(303, dashboard.replace(/\/$/, "") + "/?" + query.toString());
   }
+  await completeTikTokOAuth(callback);
   const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
-  const marker = memberResult ? "member_tiktok=connected" : "tiktok=connected";
-  res.redirect(303, dashboard ? `${dashboard.replace(/\/$/, "")}/?${marker}` : "/");
+  res.redirect(303, dashboard ? dashboard.replace(/\/$/, "") + "/?tiktok=connected" : "/");
 }));
 app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.json(await queryTikTokCreatorInfo())));
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
@@ -242,51 +225,48 @@ app.post("/api/member/queue/:id/publish/tiktok/status", syncLimit, route(async (
 app.get("/api/member/connections", route(async (req, res) => res.json(await memberConnections.list(req.userId))));
 app.delete("/api/member/connections/:platform", route(async (req, res) => res.json(await memberConnections.disconnect(req.userId, req.params.platform))));
 app.get("/api/member/platforms/tiktok/status", route(async (req, res) => res.json(await memberTikTok.status(req.userId))));
-app.post("/api/member/platforms/tiktok/connect", oauthLimit, route(async (req, res) => {
-  const result = await memberTikTok.begin(req.userId);
-  res.cookie("nova_member_oauth_tiktok", new URL(result.url).searchParams.get("state"), oauthCookieOptions("/api/platforms/tiktok/callback"));
-  res.json(result);
+app.post("/api/member/platforms/tiktok/connect", oauthLimit, route(async (req, res) => res.json(await memberTikTok.begin(req.userId, String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/facebook/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "facebook", String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/instagram/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginMeta(req.userId, "instagram", String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/youtube/connect", oauthLimit, route(async (req, res) => res.json(await memberSocial.beginYouTube(req.userId, String(req.body?.browserVerifier || "")))));
+app.post("/api/member/platforms/tiktok/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberTikTok.complete({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, req.userId);
+  if (!result) return res.status(400).json({ error: "This TikTok connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "tiktok", connected: true, metadata: result.metadata });
 }));
-app.post("/api/member/platforms/facebook/connect", oauthLimit, route(async (req, res) => {
-  const result = await memberSocial.beginMeta(req.userId, "facebook");
-  res.cookie("nova_member_oauth_facebook", new URL(result.url).searchParams.get("state"), oauthCookieOptions("/api/member/platforms/meta/callback"));
-  res.json(result);
+app.post("/api/member/platforms/facebook/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberSocial.completeMeta({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, "facebook", req.userId);
+  if (!result) return res.status(400).json({ error: "This Facebook connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "facebook", connected: true, metadata: result.metadata });
 }));
-app.post("/api/member/platforms/instagram/connect", oauthLimit, route(async (req, res) => {
-  const result = await memberSocial.beginMeta(req.userId, "instagram");
-  res.cookie("nova_member_oauth_instagram", new URL(result.url).searchParams.get("state"), oauthCookieOptions("/api/member/platforms/meta/callback"));
-  res.json(result);
+app.post("/api/member/platforms/instagram/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberSocial.completeMeta({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, "instagram", req.userId);
+  if (!result) return res.status(400).json({ error: "This Instagram connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "instagram", connected: true, metadata: result.metadata });
 }));
-app.post("/api/member/platforms/youtube/connect", oauthLimit, route(async (req, res) => {
-  const result = await memberSocial.beginYouTube(req.userId);
-  res.cookie("nova_member_oauth_youtube", new URL(result.url).searchParams.get("state"), oauthCookieOptions("/api/member/platforms/youtube/callback"));
-  res.json(result);
+app.post("/api/member/platforms/youtube/complete", oauthLimit, route(async (req, res) => {
+  const result = await memberSocial.completeYouTube({ code: String(req.body?.code || ""), state: String(req.body?.state || ""), browserVerifier: String(req.body?.browserVerifier || "") }, req.userId);
+  if (!result) return res.status(400).json({ error: "This YouTube connection link is invalid, expired, or belongs to another browser/account." });
+  res.json({ platform: "youtube", connected: true, metadata: result.metadata });
 }));
 app.get("/api/member/platforms/meta/callback", route(async (req, res) => {
+  if (req.query.error) return res.status(400).send("Meta authorization was not completed. Return to NOVA and try again.");
   const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
   const platform = callback.state.split(".")[0];
   if (!["facebook", "instagram"].includes(platform)) return res.status(400).send("Invalid Meta connection state.");
-  const cookieName = "nova_member_oauth_" + platform;
-  const browserState = readCookie(req, cookieName);
-  if (browserState) res.clearCookie(cookieName, oauthCookieOptions("/api/member/platforms/meta/callback"));
-  if (!browserState || !safeEqual(browserState, callback.state)) return res.status(400).send("This Meta connection must be completed in the browser that started it.");
-  if (req.query.error) return res.status(400).send("Meta authorization was not completed. Return to NOVA and try again.");
-  const result = await memberSocial.completeMeta(callback, platform);
-  if (!result) return res.status(400).send("This connection link has expired or was already used.");
   const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
-  res.redirect(303, dashboard ? dashboard.replace(/\/$/, "") + "/?member_" + platform + "=connected" : "/");
+  if (!dashboard) return res.status(503).send("NOVA dashboard URL is not configured.");
+  const query = new URLSearchParams({ member_oauth: platform, code: callback.code, state: callback.state });
+  res.redirect(303, dashboard.replace(/\/$/, "") + "/?" + query.toString());
 }));
 app.get("/api/member/platforms/youtube/callback", route(async (req, res) => {
-  const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
-  const cookieName = "nova_member_oauth_youtube";
-  const browserState = readCookie(req, cookieName);
-  if (browserState) res.clearCookie(cookieName, oauthCookieOptions("/api/member/platforms/youtube/callback"));
-  if (!browserState || !safeEqual(browserState, callback.state)) return res.status(400).send("This YouTube connection must be completed in the browser that started it.");
   if (req.query.error) return res.status(400).send("Google authorization was not completed. Return to NOVA and try again.");
-  const result = await memberSocial.completeYouTube(callback);
-  if (!result) return res.status(400).send("This connection link has expired or was already used.");
+  const callback = { code: String(req.query.code || ""), state: String(req.query.state || "") };
+  if (!callback.state.startsWith("youtube.")) return res.status(400).send("Invalid YouTube connection state.");
   const dashboard = (process.env.DASHBOARD_ORIGIN || "").split(",")[0].trim();
-  res.redirect(303, dashboard ? dashboard.replace(/\/$/, "") + "/?member_youtube=connected" : "/");
+  if (!dashboard) return res.status(503).send("NOVA dashboard URL is not configured.");
+  const query = new URLSearchParams({ member_oauth: "youtube", code: callback.code, state: callback.state });
+  res.redirect(303, dashboard.replace(/\/$/, "") + "/?" + query.toString());
 }));
 app.get("/api/studio/my-images", route(async (req, res) => res.json(await studioUserImages.list(req.userId))));
 app.post("/api/studio/my-images", syncLimit, route(async (req, res) => res.status(201).json(await studioUserImages.upload(req.body || {}, req.userId))));
