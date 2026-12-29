@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080d1b">
+  <meta name="description" content="NOVA is an AI-assisted workspace for planning social content, creating original visuals and videos, organizing publishing schedules, and managing connected channels.">
+  <meta name="robots" content="index,follow">
+  <title>NOVA — AI content and publishing workspace</title>
+  <style>
+    :root{color-scheme:dark;--bg:#080d1b;--panel:#101a2e;--line:#263653;--text:#edf3ff;--muted:#a9b8d2;--blue:#8bb7ff;--cyan:#9be7ed}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#14294a 0,transparent 42%),var(--bg);color:var(--text);font:16px/1.7 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    a{color:var(--blue)}a:focus-visible{outline:3px solid var(--cyan);outline-offset:4px}.wrap{width:min(1080px,calc(100% - 40px));margin:auto}
+    header{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px 0;border-bottom:1px solid var(--line)}.brand{font-size:1.1rem;font-weight:850;letter-spacing:.28em;color:var(--blue)}nav,.links{display:flex;gap:18px;flex-wrap:wrap}nav a{text-decoration:none;color:var(--muted);font-size:.92rem}
+    .hero{padding:90px 0 72px;max-width:820px}.eyebrow{color:var(--cyan);font-size:.78rem;font-weight:800;letter-spacing:.2em;text-transform:uppercase}.hero h1{font-size:clamp(2.7rem,7vw,5.4rem);line-height:1.03;letter-spacing:-.055em;margin:18px 0}.hero p{font-size:1.12rem;color:var(--muted);max-width:690px}
+    .actions{display:flex;gap:14px;flex-wrap:wrap;margin-top:30px}.button{display:inline-flex;align-items:center;justify-content:center;padding:12px 19px;border-radius:12px;text-decoration:none;font-weight:750;border:1px solid var(--line)}.primary{background:#dceaff;color:#101b30;border-color:#dceaff}.secondary{color:var(--text);background:#111d32}
+    section{padding:54px 0;border-top:1px solid var(--line)}h2{font-size:clamp(1.7rem,4vw,2.4rem);line-height:1.15;margin:0 0 14px;letter-spacing:-.03em}section>p{color:var(--muted);max-width:760px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-top:26px}.card{padding:22px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(145deg,rgba(22,39,66,.85),rgba(13,22,39,.85))}.card h3{margin:0 0 8px;font-size:1.08rem}.card p{margin:0;color:var(--muted);font-size:.95rem}.step{color:var(--cyan);font-size:.78rem;font-weight:800;letter-spacing:.12em}
+    .note{padding:18px 20px;border:1px solid #36506f;border-radius:14px;background:#0d192b;color:var(--muted);margin-top:22px}.note strong{color:var(--text)}
+    footer{padding:30px 0 48px;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}.links{margin:12px 0 18px}.links a{color:var(--blue)}
+    @media(max-width:640px){header{align-items:flex-start;flex-direction:column}.hero{padding:64px 0 52px}.wrap{width:min(100% - 32px,1080px)}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/website/" aria-label="NOVA home" style="text-decoration:none">N O V A</a>
+      <nav aria-label="Main navigation"><a href="#capabilities">Capabilities</a><a href="#tiktok">TikTok workflow</a><a href="#contact">Contact</a></nav>
+    </header>
+    <main>
+      <section class="hero" style="border:0">
+        <div class="eyebrow">AI-assisted content workspace</div>
+        <h1>Plan it. Create it. Publish with intention.</h1>
+        <p>NOVA brings social content planning, original visual and video creation, publishing schedules, and connected-channel workflows into one workspace.</p>
+        <div class="actions">
+          <a class="button primary" href="/">Open NOVA dashboard</a>
+          <a class="button secondary" href="#capabilities">Explore capabilities</a>
+        </div>
+      </section>
+      <section id="capabilities">
+        <div class="eyebrow">What NOVA does</div>
+        <h2>A practical workspace for social publishing</h2>
+        <p>NOVA helps its operator move from an idea to a prepared post, then organize content for the channels that have been connected and authorized.</p>
+        <div class="grid">
+          <article class="card"><div class="step">01 · PLAN</div><h3>Content planning</h3><p>Develop post ideas, captions, and a publishing queue with platform-aware content briefs.</p></article>
+          <article class="card"><div class="step">02 · CREATE</div><h3>Studio creation</h3><p>Use NOVA Studio to create original graphics and character-led portrait videos, including recurring story concepts.</p></article>
+          <article class="card"><div class="step">03 · ORGANIZE</div><h3>Scheduling and review</h3><p>Prepare content for scheduled slots, review drafts, and track publishing status in one dashboard.</p></article>
+          <article class="card"><div class="step">04 · MANAGE</div><h3>Connected channels</h3><p>Manage supported social connections and related conversations where the required platform permissions are available.</p></article>
+        </div>
+      </section>
+      <section id="tiktok">
+        <div class="eyebrow">TikTok integration</div>
+        <h2>Connect an account and send video drafts</h2>
+        <p>With TikTok Login Kit, an authorized user can connect their TikTok account to NOVA. Through the Content Posting API upload workflow, NOVA can send a prepared video to the creator's TikTok inbox as a draft.</p>
+        <div class="note"><strong>Creator control:</strong> Draft upload is not the same as automatic public publishing. The creator opens TikTok, reviews the uploaded draft, makes any final edits, and completes publication in TikTok.</div>
+      </section>
+      <section>
+        <div class="eyebrow">How to access NOVA</div>
+        <h2>Private workspace, public product information</h2>
+        <p>This page explains the service. The dashboard itself is access-controlled and is available only to the operator and people who have been authorized to use it.</p>
+        <div class="actions"><a class="button primary" href="/">Continue to dashboard sign-in</a></div>
+      </section>
+    </main>
+    <footer id="contact">
+      <strong style="color:var(--text)">NOVA</strong>
+      <p>AI-assisted communications and social publishing workspace.</p>
+      <div class="links"><a href="/privacy/">Privacy Policy</a><a href="/terms/">Terms of Service</a><a href="/data-deletion/">Data deletion</a><a href="mailto:sergonjoshua1@gmail.com">Contact support</a></div>
+      <span>© 2026 NOVA. Features depend on connected accounts, permissions, and third-party platform availability.</span>
+    </footer>
+  </div>
+</body>
+</html>
