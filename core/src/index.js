@@ -285,7 +285,7 @@ async function renderAutonomousFilm(idea) {
     // Free-tier TTS quotas can run out independently of film direction and FFmpeg.
     // Keep the original dialogue, captions and animated lip movement; render the MP4
     // silently rather than abandoning the Instagram Reel.
-    if (!/narration failed|quota|rate limit|429|generate_content_free_tier_requests/i.test(String(voiceError.message))) throw voiceError;
+    if (!/narration|quota|rate limit|429|generate_content_free_tier_requests/i.test(String(voiceError.message))) throw voiceError;
     voiceFallback = true;
     await logEvent("autonomous_character_film_voice_fallback", {
       itemId: idea.id || null, reason: String(voiceError.message).slice(0, 300),
