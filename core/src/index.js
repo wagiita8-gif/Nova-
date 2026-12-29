@@ -102,7 +102,11 @@ app.get("/media/public/:itemId", route(async (req, res) => {
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
 // Opening the owner's dashboard wakes the service and fills today's remaining slots.
 // This endpoint only prepares content; the scheduler remains solely responsible for publishing.
-app.post("/api/schedule/prepare", aiLimit, route(async (req, res) => res.json(await prepareContentNow())));
+app.post("/api/schedule/prepare", aiLimit, (req, res) => {
+  // Return promptly; native film rendering can take several minutes.
+  prepareContentNow().catch((error) => logEvent("dashboard_content_prepare_failed", { error: error.message }).catch(() => {}));
+  res.status(202).json({ status: "started" });
+});
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
     enabled: !!adapter.enabled(), mode: adapter.mode, scheduleSupported: adapter.scheduleSupported !== false,
