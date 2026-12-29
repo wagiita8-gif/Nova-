@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import { query, withTransaction, load, save } from "./store.js";
 import { queue } from "./queue.js";
 import { generateIdea, generatePostImage } from "./brain.js";
-import { saveMedia, saveVideoUpload, consumeVideoUpload, reserveDailyImage, purgeOrphanMedia } from "./media.js";
+import { saveMedia, saveVideoUpload, consumeVideoUpload, getVideoMedia, deleteMedia, reserveDailyImage, purgeOrphanMedia } from "./media.js";
 import { pickSlot, computeItemStatus, retryDecision } from "./schedule-logic.js";
 import { buildIdeaContext } from "./content-context.js";
 import { getState } from "./state.js";
@@ -74,7 +74,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
   // Prefer NOVA's character-animation film engine. If free-tier voice generation
   // is unavailable or the film cannot render, fall back to NOVA's local slideshow
   // renderer rather than buying a provider or silently dropping the visual.
-  if (nativeAsset && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+  if ((nativeAsset || platform === "instagram") && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     let video = null;
     let videoSource = null;
     if (autonomousFilmRenderer) {
@@ -117,6 +117,13 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
       await logEvent("autonomous_library_video_attached", { itemId: item.id, assetId: nativeAsset.id, platform, source: videoSource });
       return true;
     }
+  }
+
+  // Instagram is deliberately video-only in the autonomous pipeline. Never silently
+  // downgrade a failed Reel render to a static poster; leave the slot retryable instead.
+  if (platform === "instagram") {
+    await logEvent("autonomous_instagram_video_required", { itemId: item.id, videoReady: false });
+    return false;
   }
 
   const selected = nativeAsset || ranked[0]?.asset;
@@ -263,27 +270,49 @@ async function prepareContentHorizon() {
         await query("update nova_schedule_slots set item_id=$2,status='attaching_media',updated_at=now() where slot_key=$1", [slotKey, item.id]);
         let autoApproved = item.approved === true || !!state.autoApprove;
         if (["facebook", "instagram"].includes(platform)) {
-          let mediaAttached = !!item.media;
-          // Resume safely: never render or attach a second asset if this item already has media.
-          if (!mediaAttached) try { mediaAttached = await attachRelevantLibraryMedia(item, platform, item); }
-          catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
-          // Generate a new image only when the owner has explicitly enabled the image provider.
-          if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
-            try {
-              const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
-              const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
-              if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
-              const generated = await generatePostImage(item.imagePrompt);
-              const asset = await saveMedia(item.id, { ...generated, altText: item.title });
-              await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+          let mediaAttached = false;
+          if (platform === "instagram") {
+            // Instagram autonomous slots must be Reels. Recover an already-rendered MP4
+            // after a restart, but never accept a poster/image as a finished Instagram asset.
+            let existingVideo = await getVideoMedia(item.id);
+            if (existingVideo) {
+              await queue.update(item.id, { media: { type: "video", mimeType: existingVideo.mimeType, filename: existingVideo.filename, size: existingVideo.data.length } });
               mediaAttached = true;
-              await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
-            } catch (imageError) {
-              await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+            } else {
+              // Clear stale image/video metadata and storage before retrying Studio rendering.
+              await deleteMedia(item.id);
+              if (item.media) {
+                item = await queue.update(item.id, { media: null });
+              }
+              try { mediaAttached = await attachRelevantLibraryMedia(item, platform, item); }
+              catch (libraryError) { await logEvent("autonomous_library_video_failed", { itemId: item.id, platform, error: libraryError.message }); }
+            }
+          } else {
+            // Facebook may use either an image or a video; preserve any existing attachment.
+            mediaAttached = !!item.media;
+            if (!mediaAttached) try { mediaAttached = await attachRelevantLibraryMedia(item, platform, item); }
+            catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
+            // Generate a new image only when the owner has explicitly enabled the image provider.
+            if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
+              try {
+                const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
+                const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
+                if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
+                const generated = await generatePostImage(item.imagePrompt);
+                const asset = await saveMedia(item.id, { ...generated, altText: item.title });
+                await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+                mediaAttached = true;
+                await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
+              } catch (imageError) {
+                await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+              }
             }
           }
         }
-        const mediaReady = !["facebook", "instagram"].includes(platform) || !!(await queue.get(item.id))?.media;
+        const latestItem = await queue.get(item.id);
+        const mediaReady = platform === "instagram"
+          ? latestItem?.media?.type === "video" && !!(await getVideoMedia(item.id))
+          : platform === "facebook" ? !!latestItem?.media : true;
         if (!mediaReady) {
           // Keep the slot retryable: the next dashboard open / scheduler pass resumes media work.
           autoApproved = false;
