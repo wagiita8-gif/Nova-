@@ -1,5 +1,6 @@
 import { getInstagramMediaUrl, getInstagramVideoUrl } from "../media.js";
 import { countHashtags } from "../platform-rules.js";
+import { addMetaAppSecretProof } from "./meta-auth.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const graph = (path) => `https://graph.facebook.com/${VERSION}/${path}`;
@@ -17,7 +18,8 @@ function captionFor(item) {
 }
 
 async function graphRequest(path, { method = "GET", body } = {}) {
-  const response = await fetch(graph(path), {
+  const url = addMetaAppSecretProof(new URL(graph(path)), process.env.FB_PAGE_TOKEN);
+  const response = await fetch(url, {
     method,
     headers: {
       Authorization: `Bearer ${process.env.FB_PAGE_TOKEN}`,
