@@ -15,7 +15,7 @@ export function Videos({ call, setNotice, member }) {
   const make = () => call("/api/studio/videos", "POST", { assetIds: picked, title }).then(() => { setPicked([]); refresh(); }).catch(fail);
   const watch = (id) => call(`/api/studio/videos/${id}`).then((r) => setOpen((o) => ({ ...o, [id]: r.video }))).catch(fail);
   return (
-    <div>
+    <div className="video-library">
       {!member && <>
       <p>Tap approved images in the order you want (up to 8, 3 seconds each). NOVA adds its own music.</p>
       <div className="row">{images.map((a) => <button key={a.id} className={picked.includes(a.id) ? "on" : ""} onClick={() => toggle(a.id)}>
@@ -23,11 +23,14 @@ export function Videos({ call, setNotice, member }) {
       <input placeholder="Video title" value={title} onChange={(e) => setTitle(e.target.value)} />
       <button disabled={!picked.length || rendering} onClick={make}>{rendering ? "Rendering…" : "Make video"}</button>
       </>}
-      {videos.map((v) => <div className="card" key={v.id}>
-        <b>{v.title}</b> <small>{v.status} · {v.seconds}s {v.error || ""}</small>
+      {videos.map((v) => <div className="card video-library-card" key={v.id}>
+        <div className="video-library-meta"><b>{v.title}</b><small>{v.status} · {v.seconds}s {v.error || ""}</small></div>
         {v.status === "rendering" && <progress max="100" value={v.progress || 0}>{v.progress || 0}%</progress>}
         {v.status === "ready" && !open[v.id] && <button onClick={() => watch(v.id)}>Watch</button>}
-        {open[v.id] && <><video src={open[v.id]} controls playsInline width="240" /><a href={open[v.id]} download="nova-video.mp4">Download</a></>}
+        {open[v.id] && <div className="video-library-player">
+          <video className="studio-video-player" src={open[v.id]} controls playsInline preload="metadata" />
+          <a href={open[v.id]} download="nova-video.mp4">Download video</a>
+        </div>}
       </div>)}
     </div>
   );
