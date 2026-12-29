@@ -1,14 +1,18 @@
 # TikTok production review resubmission notes
 
-The reviewer identified two concrete corrections.
+The reviewer identified a website-access issue: the submitted URL opened the private dashboard sign-in page without reviewer credentials. NOVA now has a separate public information page on the same dashboard domain.
 
 ## App details
 
-- Website URL: `https://nova-1-qipy.onrender.com`
-- Web/Desktop URL: `https://nova-1-qipy.onrender.com`
-- Use the NOVA dashboard domain in the demo video too. Do not use a URL containing the words `TikTok`, `Tik`, or `Tok`.
+- Website URL: `https://nova-1-qipy.onrender.com/website/`
+- Web/Desktop URL: `https://nova-1-qipy.onrender.com/website/`
+- Dashboard sign-in: `https://nova-1-qipy.onrender.com/`
+- Privacy Policy: `https://nova-1-qipy.onrender.com/privacy/`
+- Terms of Service: `https://nova-1-qipy.onrender.com/terms/`
+- Data deletion: `https://nova-1-qipy.onrender.com/data-deletion/`
+- Use the NOVA dashboard domain in the demo video too. The public information page and the actual dashboard share this domain.
 - Keep the existing OAuth Redirect URI exactly as registered: `https://nova-atgo.onrender.com/api/platforms/tiktok/callback`.
-- Terms of Service and Privacy Policy must point to real, publicly accessible NOVA policy pages; do not enter placeholder URLs.
+- Provide a dedicated, least-privilege reviewer account in the App Review Apply Reason field after it has been created and tested. Never publish reviewer passwords in this repository or in public documentation.
 
 ## Products and scopes
 
@@ -21,7 +25,7 @@ The reviewer identified two concrete corrections.
 
 ## Demo video
 
-Show the NOVA web dashboard on the same domain as the Website URL, then:
+Show the NOVA public information page first, then open the dashboard sign-in and demonstrate the authorized reviewer flow on the same domain. Then:
 1. Open the invitee Connections screen.
 2. Start TikTok authorization and approve the requested permissions.
 3. Return to NOVA and show the account connected.
