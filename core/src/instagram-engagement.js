@@ -1,6 +1,7 @@
 import { query } from "./store.js";
 import { getPageAccessToken } from "./platforms/facebook.js";
 import { createConversation, addMessage } from "./conversations.js";
+import { addMetaAppSecretProof } from "./platforms/meta-auth.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const accountId = () => process.env.INSTAGRAM_ACCOUNT_ID;
@@ -12,6 +13,7 @@ async function graph(path, { method = "GET", params = {}, body = {} } = {}) {
   const url = new URL(`https://graph.facebook.com/${VERSION}/${path.replace(/^\//, "")}`);
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   const isGet = method === "GET";
+  addMetaAppSecretProof(url, token);
   const response = await fetch(url, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(isGet ? {} : { "Content-Type": "application/json" }) },

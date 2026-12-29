@@ -1,6 +1,7 @@
 // Facebook Page publishing adapter. Ordinary personal-profile publishing is not supported here.
 import { getMedia, getVideoMedia } from "../media.js";
 import { classifyFacebookError } from "./facebook-errors.js";
+import { addMetaAppSecretProof } from "./meta-auth.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const pageDestinationEnabled = () => process.env.FB_DESTINATION === "page";
@@ -13,10 +14,8 @@ async function resolvePageAccessToken() {
 
   // A Page token identifies the Page at /me. A user token identifies a person;
   // using that token directly on /feed triggers Meta's retired publish_actions error.
-  const identityResponse = await fetch(
-    `https://graph.facebook.com/${VERSION}/me?fields=id,name`,
-    { headers, ...timeout }
-  );
+  const identityUrl = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/me?fields=id,name`), configuredToken);
+  const identityResponse = await fetch(identityUrl, { headers, ...timeout });
   const identity = await identityResponse.json().catch(() => ({}));
   if (!identityResponse.ok) {
     return {
@@ -30,10 +29,8 @@ async function resolvePageAccessToken() {
 
   // If the configured value is a valid user token, exchange it for the
   // specific Page token before publishing. Never send a user token to /feed or /photos.
-  const pageResponse = await fetch(
-    `https://graph.facebook.com/${VERSION}/${encodeURIComponent(pageId)}?fields=id,name,access_token`,
-    { headers, ...timeout }
-  );
+  const pageUrl = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(pageId)}?fields=id,name,access_token`), configuredToken);
+  const pageResponse = await fetch(pageUrl, { headers, ...timeout });
   const page = await pageResponse.json().catch(() => ({}));
   if (!pageResponse.ok || String(page.id) !== String(pageId) || !page.access_token) {
     return {
@@ -75,7 +72,8 @@ export default {
       form.append("description", message);
       form.append("published", "true");
       form.append("source", new Blob([video.data], { type: video.mimeType }), video.filename || `nova-${item.id}.mp4`);
-      res = await fetch(`https://graph-video.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/videos`, {
+      const url = addMetaAppSecretProof(new URL(`https://graph-video.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/videos`), resolved.token);
+      res = await fetch(url, {
         method: "POST", headers, body: form, signal: AbortSignal.timeout(180000)
       });
     } else if (media) {
@@ -83,11 +81,13 @@ export default {
       form.append("caption", message);
       form.append("published", "true");
       form.append("source", new Blob([media.data], { type: media.mimeType }), `nova-${item.id}.${media.mimeType === "image/jpeg" ? "jpg" : media.mimeType === "image/webp" ? "webp" : "png"}`);
-      res = await fetch(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/photos`, {
+      const url = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/photos`), resolved.token);
+      res = await fetch(url, {
         method: "POST", headers, body: form, signal: AbortSignal.timeout(120000)
       });
     } else {
-      res = await fetch(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/feed`, {
+      const url = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/${process.env.FB_PAGE_ID}/feed`), resolved.token);
+      res = await fetch(url, {
         method: "POST", headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ message }),
         signal: AbortSignal.timeout(60000)
@@ -104,7 +104,8 @@ export default {
     try {
       const resolved = await resolvePageAccessToken();
       if (!resolved.ok) return { ok: false, note: resolved.note };
-      const res = await fetch(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(process.env.FB_PAGE_ID)}?fields=id,name`, { headers: { Authorization: `Bearer ${resolved.token}` }, signal: AbortSignal.timeout(20000) });
+      const url = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(process.env.FB_PAGE_ID)}?fields=id,name`), resolved.token);
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${resolved.token}` }, signal: AbortSignal.timeout(20000) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) return { ok: false, note: data?.error?.message || "Facebook rejected the Page check" };
       return { ok: true, page: { id: data.id, name: data.name } };
@@ -112,7 +113,8 @@ export default {
   },
   async replyToComments(commentId, message) {
     const token = await getPageAccessToken();
-    const response = await fetch(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(commentId)}/comments`, {
+    const url = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(commentId)}/comments`), token);
+    const response = await fetch(url, {
       method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ message }), signal: AbortSignal.timeout(30000)
     });
