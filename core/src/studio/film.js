@@ -49,7 +49,7 @@ export function validateFilm(film) {
     if (c.voice && !VOICE_NAMES.includes(c.voice)) throw bad(`Voice must be one of: ${VOICE_NAMES.join(", ")}.`);
     if (c.voice && assignedVoices.has(c.voice)) throw bad(`Each character needs a different voice. ${c.voice} is already assigned.`);
     if (c.voice) assignedVoices.add(c.voice);
-    if (!["fruit", "person"].includes(validateAppearance(c.appearance).kind)) throw bad("Only fruit and person characters can be animated so far.");
+    if (!["fruit", "person", "robot"].includes(validateAppearance(c.appearance).kind)) throw bad("Only fruit, person and robot characters can be animated so far.");
   }
   if (!ids.size || !film.scenes?.length) throw bad("A film needs a cast and at least one scene.");
   for (const scene of film.scenes) {
