@@ -283,8 +283,9 @@ async function prepareContentHorizon() {
             }
           }
         }
-        if (["facebook", "instagram"].includes(platform) && !(await queue.get(item.id))?.media) {
-          // The autonomous pipeline promises a matched visual; never silently downgrade to text-only.
+        const mediaReady = !["facebook", "instagram"].includes(platform) || !!(await queue.get(item.id))?.media;
+        if (!mediaReady) {
+          // Keep the slot retryable: the next dashboard open / scheduler pass resumes media work.
           autoApproved = false;
           await queue.update(item.id, {
             approved: false,
@@ -295,9 +296,9 @@ async function prepareContentHorizon() {
         }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
-          [slotKey, autoApproved ? "scheduled" : "awaiting_approval", item.id]
+          [slotKey, !mediaReady ? "needs_media" : autoApproved ? "scheduled" : "awaiting_approval", item.id]
         );
-        if (autoApproved) await scheduleItem(item, platform, item.scheduledFor);
+        if (autoApproved && mediaReady) await scheduleItem(item, platform, item.scheduledFor);
         await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, nativeGraphicEngine: true });
       } catch (error) {
         await query(
