@@ -52,6 +52,8 @@ test("capabilityFacts only claims what is connected and names what is not", () =
   assert.match(f, /Working now: Facebook/);
   assert.match(f, /never claim these work\): Instagram publishing, TikTok publishing/);
   assert.match(capabilityFacts(), /No publishing platform is connected/);
+  assert.match(f, /built-in NOVA Studio capabilities/);
+  assert.match(f, /portrait 9:16 MP4 videos/);
 });
 test("Facebook errors: server errors and Meta's generic codes are 'uncertain' (never auto-retried)", () => {
   assert.equal(classifyFacebookError(500, {}).uncertain, true);
