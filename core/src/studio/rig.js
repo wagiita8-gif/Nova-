@@ -15,7 +15,7 @@ export function legDrop(legs) {
 
 export function rigGroup(appearance, pose = {}) {
   const a = validateAppearance(appearance);
-  if (!["fruit", "person"].includes(a.kind)) throw new Error("Only fruit and person characters have an animation rig so far.");
+  if (!["fruit", "person", "robot"].includes(a.kind)) throw new Error("Only fruit, person and robot characters have an animation rig so far.");
   const { expression = "neutral", blink = false, look = 0, mouthOpen = 0, lean = 0, hop = 0, facing = 1, left = REST_ARM, right = REST_ARM, legs = [[0, 0], [0, 0]] } = pose;
   const [l, rt] = a.kind === "fruit" ? SIDES[a.fruit].map((x) => x * 0.78 + 44) : [132, 268];
   const limbColor = a.kind === "person" ? a.skin : a.kind === "robot" ? a.body : a.ink;
