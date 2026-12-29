@@ -7,7 +7,7 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
@@ -100,6 +100,9 @@ app.get("/media/public/:itemId", route(async (req, res) => {
   res.send(media.data);
 }));
 app.get("/api/status", route(async (req, res) => res.json(await getState())));
+// Opening the owner's dashboard wakes the service and fills today's remaining slots.
+// This endpoint only prepares content; the scheduler remains solely responsible for publishing.
+app.post("/api/schedule/prepare", aiLimit, route(async (req, res) => res.json(await prepareContentNow())));
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
     enabled: !!adapter.enabled(), mode: adapter.mode, scheduleSupported: adapter.scheduleSupported !== false,
