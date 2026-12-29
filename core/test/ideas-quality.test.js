@@ -52,6 +52,8 @@ test("capabilityFacts only claims what is connected and names what is not", () =
   assert.match(f, /Working now: Facebook/);
   assert.match(f, /never claim these work\): Instagram publishing, TikTok publishing/);
   assert.match(capabilityFacts(), /No publishing platform is connected/);
+  assert.match(f, /built-in NOVA Studio capabilities/);
+  assert.match(f, /portrait 9:16 MP4 videos/);
 });
 test("Facebook errors: server errors and Meta's generic codes are 'uncertain' (never auto-retried)", () => {
   assert.equal(classifyFacebookError(500, {}).uncertain, true);
@@ -65,7 +67,7 @@ test("Facebook errors: server errors and Meta's generic codes are 'uncertain' (n
 
 test("platform content briefs are audience-specific and GitHub rejects decorative image-only content", () => {
   assert.match(platformContentBrief("facebook"), /community-oriented/);
-  assert.match(platformContentBrief("instagram"), /Every post must have a relevant image or Reel video/);
+  assert.match(platformContentBrief("instagram"), /video-only Reels/);
   assert.match(platformContentBrief("tiktok"), /short-form video-first/);
   assert.match(platformContentBrief("youtube"), /actual video asset/);
   assert.match(platformContentBrief("github"), /NEVER attach or publish a standalone decorative image/);

@@ -67,7 +67,7 @@ const NOVA_BRAND_VOICE = `You are NOVA Media's editorial director and short-form
 export function platformContentBrief(platform = "facebook") {
   const briefs = {
     facebook: "Facebook Page: conversational, community-oriented storytelling; useful context, relatable examples, clear discussion prompts. Use a strong feed image when one is available; video is also suitable.",
-    instagram: "Instagram: visual-first, concise, emotionally clear caption; strong hook, readable line breaks, selective hashtags. Every post must have a relevant image or Reel video attached before approval or publishing.",
+    instagram: "Instagram: video-only Reels in this NOVA build. Write a concise, emotionally clear caption with a strong hook, readable line breaks and selective hashtags. The autonomous pipeline creates a native Studio MP4 Reel; never plan an image-only Instagram post.",
     tiktok: "TikTok: short-form video-first concept, immediate hook, spoken/on-screen narration plan and concise caption. Do not pretend a static image is a video; this platform remains unavailable until its publishing adapter is connected.",
     youtube: "YouTube: video-first title/description, clear viewer value and an actual video asset. Do not treat a still image as an uploadable video; this platform remains unavailable until its publishing adapter is connected.",
     github: "GitHub: developer-facing repository updates, changelogs, release notes, build logs and useful technical explanations—not generic social promotion. NEVER attach or publish a standalone decorative image. Visual media is allowed only as a narrated video or a video with an appropriate music track; otherwise use text/Markdown only. GitHub publishing is not connected in this build.",
@@ -79,8 +79,8 @@ export async function generateIdea(topic = "anything engaging", { recent = [], f
   const targetPlatform = String(platform || "facebook").toLowerCase();
   const recentText = recent.slice(0, 15).map((r, i) => `${i + 1}. [format: ${r.contentType || "unspecified"}] ${r.title} - ${String(r.caption || "").slice(0, 140)}`).join("\n");
   const system = `${NOVA_BRAND_VOICE} Platform strategy for ${targetPlatform}: ${platformContentBrief(targetPlatform)}${facts ? ` Verified facts about NOVA's current capabilities (do not claim anything beyond these): ${facts}` : ""}${recentText ? ` Recent posts. Do NOT repeat these topics, angles or phrasing:\n${recentText}\n` : ""} Return valid JSON only. Do not put hashtags inside the caption.`;
-  const mediaInstruction = targetPlatform === "github"
-    ? "Return imagePrompt as an empty string. Do not suggest a standalone image."
+  const mediaInstruction = targetPlatform === "github" || targetPlatform === "instagram"
+    ? "Return imagePrompt as an empty string. Instagram's autonomous visual is a native Studio Reel video, not a poster image; focus the creative treatment on videoBrief."
     : "Include a useful imagePrompt for a relevant visual; do not include text or lettering in the image.";
   const request = `Create ONE original ${targetPlatform}-ready post for NOVA Media about: ${String(topic).slice(0, 300)}. Follow the platform strategy exactly. Choose the most appropriate contentType from story_episode, useful_insight, behind_the_scenes, brand_demo; use recent posts to avoid repeating the same format and do not default to advertising. For story_episode, create a fictional character-led story, not a product pitch. For brand_demo, demonstrate one specific verified capability. ${mediaInstruction} Allowed contentType values are story_episode, useful_insight, behind_the_scenes, and brand_demo. Return JSON only, no markdown, in this shape: {"title":"...","caption":"...","hashtags":["..."],"contentType":"story_episode","videoBrief":"A concrete short-video treatment with hook, scene progression, character roles, visual action, dialogue intent and ending.","imagePrompt":"..."}`;
   let note = "";
@@ -90,7 +90,7 @@ export async function generateIdea(topic = "anything engaging", { recent = [], f
     if (!idea) { note = "\nYour previous reply was not valid JSON in the required shape. Reply with the JSON object only."; continue; }
     const similar = findSimilar(idea, recent);
     if (similar) { note = `\nYour previous idea was too similar to an earlier post titled "${similar.title}". Choose a clearly different topic, angle and wording.`; continue; }
-    if (!idea.imagePrompt && targetPlatform !== "github") idea.imagePrompt = `A premium social media campaign visual for NOVA AI: ${idea.title}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
+    if (!idea.imagePrompt && targetPlatform !== "github" && targetPlatform !== "instagram") idea.imagePrompt = `A premium social media campaign visual for NOVA AI: ${idea.title}. Midnight navy background, electric blue light trails, restrained warm-gold accents, elegant cinematic technology art, polished composition, no text, no lettering, no watermark.`;
     return idea;
   }
   // Never fall back to raw model output: it could be posted publicly. Fail loudly instead.

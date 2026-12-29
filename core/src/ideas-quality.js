@@ -49,5 +49,6 @@ export function findSimilar(idea, recent = [], threshold = 0.5) {
 export function capabilityFacts({ connected = [], unavailable = [] } = {}) {
   const working = connected.length ? `Working now: ${connected.join(", ")}.` : "No publishing platform is connected right now.";
   const missing = unavailable.length ? ` Not available yet (never claim these work): ${unavailable.join(", ")}.` : "";
-  return `${working}${missing} Posts are drafted by AI and published only through approved, scheduled jobs.`;
+  const studio = " Verified built-in NOVA Studio capabilities: create original graphics; direct fictional character films with recurring casts, series bibles, episode outlines and scripts; generate distinct character dialogue voices; render portrait 9:16 MP4 videos.";
+  return `${working}${missing} Posts are drafted by AI and published only through approved, scheduled jobs.${studio}`;
 }
