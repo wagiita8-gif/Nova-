@@ -1,6 +1,7 @@
 import { query } from "./store.js";
 import { getPageAccessToken } from "./platforms/facebook.js";
 import { createConversation, addMessage } from "./conversations.js";
+import { addMetaAppSecretProof } from "./platforms/meta-auth.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const accountId = () => process.env.INSTAGRAM_ACCOUNT_ID;
