@@ -67,7 +67,7 @@ test("Facebook errors: server errors and Meta's generic codes are 'uncertain' (n
 
 test("platform content briefs are audience-specific and GitHub rejects decorative image-only content", () => {
   assert.match(platformContentBrief("facebook"), /community-oriented/);
-  assert.match(platformContentBrief("instagram"), /Every post must have a relevant image or Reel video/);
+  assert.match(platformContentBrief("instagram"), /video-only Reels/);
   assert.match(platformContentBrief("tiktok"), /short-form video-first/);
   assert.match(platformContentBrief("youtube"), /actual video asset/);
   assert.match(platformContentBrief("github"), /NEVER attach or publish a standalone decorative image/);
