@@ -13,6 +13,21 @@ test("validateIdea accepts a good idea and keeps the image prompt", () => {
   const idea = validateIdea({ title: " Hello ", caption: "A real caption here.", hashtags: ["NOVA", "#ai", 5], imagePrompt: " blue light " });
   assert.deepEqual(idea, { title: "Hello", caption: "A real caption here.", hashtags: ["NOVA", "#ai"], imagePrompt: "blue light" });
 });
+test("validateIdea preserves the editorial format and concrete video treatment", () => {
+  const idea = validateIdea({
+    title: "The missing basket",
+    caption: "A tiny story about a very big misunderstanding.",
+    hashtags: ["NOVA"],
+    contentType: "story_episode",
+    videoBrief: "Two recurring characters discover a clue and disagree about what it means."
+  });
+  assert.equal(idea.contentType, "story_episode");
+  assert.match(idea.videoBrief, /recurring characters/);
+  assert.equal(validateIdea({
+    title: "Fresh idea", caption: "A useful caption for the audience.", hashtags: [],
+    contentType: "unsupported_format"
+  }).contentType, undefined);
+});
 test("validateIdea refuses anything that could embarrass a public Page", () => {
   assert.equal(validateIdea({ title: "t", caption: "short", hashtags: [] }), null);
   assert.equal(validateIdea({ title: "t", caption: '{"title":"x","caption":"y"', hashtags: [] }), null); // raw JSON leaked into the caption
