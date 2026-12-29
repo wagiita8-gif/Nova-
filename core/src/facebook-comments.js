@@ -238,7 +238,8 @@ export async function replyToFacebookComment(commentId, message) {
     const token = await getPageAccessToken(); // fails before anything is posted, so safe to retry
     let response, data;
     try {
-      response = await fetch(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(commentId)}/comments`, {
+      const url = addMetaAppSecretProof(new URL(`https://graph.facebook.com/${VERSION}/${encodeURIComponent(commentId)}/comments`), token);
+      response = await fetch(url, {
         method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ message: text }), signal: AbortSignal.timeout(30000)
       });
