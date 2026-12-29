@@ -294,6 +294,9 @@ async function prepareContentHorizon() {
           });
           await logEvent("autonomous_media_required", { itemId: item.id, platform });
         }
+        if (autoApproved && mediaReady && item.approved !== true) {
+          item = await queue.update(item.id, { approved: true, status: "scheduled", reviewNote: null });
+        }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
           [slotKey, !mediaReady ? "needs_media" : autoApproved ? "scheduled" : "awaiting_approval", item.id]
