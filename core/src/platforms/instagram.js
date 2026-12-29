@@ -66,6 +66,9 @@ export default {
   async post(item) {
     if (!this.enabled()) return { ok: false, permanent: true, note: this.unavailableReason };
     if (!item?.id) return { ok: false, permanent: true, note: "Instagram publishing requires a valid NOVA queue item." };
+    if (item.media?.type !== "video") {
+      return { ok: false, permanent: true, note: "NOVA's Instagram publishing is video-only. Attach a finished MP4 Reel before scheduling; image-only posts are not published." };
+    }
 
     const caption = captionFor(item);
     const tagCount = countHashtags(caption);

@@ -2,7 +2,7 @@ import { DateTime } from "luxon";
 import { query, withTransaction, load, save } from "./store.js";
 import { queue } from "./queue.js";
 import { generateIdea, generatePostImage } from "./brain.js";
-import { saveMedia, saveVideoUpload, consumeVideoUpload, reserveDailyImage, purgeOrphanMedia } from "./media.js";
+import { saveMedia, saveVideoUpload, consumeVideoUpload, getVideoMedia, deleteMedia, reserveDailyImage, purgeOrphanMedia } from "./media.js";
 import { pickSlot, computeItemStatus, retryDecision } from "./schedule-logic.js";
 import { buildIdeaContext } from "./content-context.js";
 import { getState } from "./state.js";
@@ -74,7 +74,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
   // Prefer NOVA's character-animation film engine. If free-tier voice generation
   // is unavailable or the film cannot render, fall back to NOVA's local slideshow
   // renderer rather than buying a provider or silently dropping the visual.
-  if (nativeAsset && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+  if ((nativeAsset || platform === "instagram") && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     let video = null;
     let videoSource = null;
     if (autonomousFilmRenderer) {
@@ -117,6 +117,13 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
       await logEvent("autonomous_library_video_attached", { itemId: item.id, assetId: nativeAsset.id, platform, source: videoSource });
       return true;
     }
+  }
+
+  // Instagram is deliberately video-only in the autonomous pipeline. Never silently
+  // downgrade a failed Reel render to a static poster; leave the slot retryable instead.
+  if (platform === "instagram") {
+    await logEvent("autonomous_instagram_video_required", { itemId: item.id, videoReady: false });
+    return false;
   }
 
   const selected = nativeAsset || ranked[0]?.asset;
@@ -196,6 +203,20 @@ async function ensureSchema() {
 
 export async function ensureSchedulerSchema() { await ensureSchema(); }
 
+let preparingContent = false;
+/** Owner dashboard wake-up: prepare the content buffer only; never publishes due jobs. */
+export async function prepareContentNow() {
+  if (preparingContent) return { status: "already_running" };
+  preparingContent = true;
+  try {
+    await ensureSchema();
+    await prepareContentHorizon();
+    return { status: "checked" };
+  } finally {
+    preparingContent = false;
+  }
+}
+
 async function prepareContentHorizon() {
   const state = await getState();
   // Pause stops external publishing, not preparation of the rolling content buffer.
@@ -204,7 +225,7 @@ async function prepareContentHorizon() {
   const configuredHorizon = Number.parseInt(process.env.NOVA_CONTENT_HORIZON_DAYS || "3", 10);
   const horizonDays = Number.isFinite(configuredHorizon) ? Math.max(1, Math.min(14, configuredHorizon)) : 3;
   const today = DateTime.now().setZone(settings.timezone).startOf("day");
-  for (let offset = 1; offset <= horizonDays; offset++) {
+  for (let offset = 0; offset < horizonDays; offset++) {
     const targetDate = today.plus({ days: offset });
     const weekday = targetDate.weekday;
     for (const [platform, config] of Object.entries(settings.platforms)) {
@@ -216,48 +237,84 @@ async function prepareContentHorizon() {
          values($1,$2,$3,$4,'generating')
          on conflict(slot_key) do update set status='generating',updated_at=now()
          where ((nova_schedule_slots.status='failed' and nova_schedule_slots.item_id is null and nova_schedule_slots.updated_at < now()-interval '15 minutes')
-            or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes'))
+            or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes')
+            or (nova_schedule_slots.status='needs_media' and nova_schedule_slots.item_id is not null and nova_schedule_slots.updated_at < now()-interval '15 minutes'))
            and nova_schedule_slots.attempts < 5
          returning slot_key`,
         [slotKey, platform, targetDate.toISODate(), time]
       );
       if (!claimed.rowCount) continue;
       try {
-        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${targetDate.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, { ...(await buildIdeaContext()), platform });
-        // NOVA's own Studio graphics engine now supplies Instagram visuals without an external image provider.
-        let autoApproved = !!state.autoApprove;
-        const item = await queue.add({
-          ...idea,
-          platforms: [platform],
-          status: autoApproved ? "scheduled" : "pending",
-          approved: autoApproved,
-          generatedBy: "autonomous_scheduler",
-          scheduledFor: targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
-          scheduleSlot: slotKey,
-        });
+        const scheduledAt = targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 });
+        // Do not create today's slot after its configured publish time has already passed.
+        if (scheduledAt <= DateTime.now().setZone(settings.timezone)) {
+          await query("update nova_schedule_slots set status='skipped_past_time',updated_at=now() where slot_key=$1", [slotKey]);
+          continue;
+        }
+        // Recover an item created just before a worker restart, even if the slot link was not written yet.
+        let item = (await queue.all()).find((candidate) => candidate.scheduleSlot === slotKey);
+        if (!item) {
+          const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${targetDate.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, { ...(await buildIdeaContext()), platform });
+          const autoApprovedAtCreation = !!state.autoApprove;
+          item = await queue.add({
+            ...idea,
+            platforms: [platform],
+            status: autoApprovedAtCreation ? "scheduled" : "pending",
+            approved: autoApprovedAtCreation,
+            generatedBy: "autonomous_scheduler",
+            scheduledFor: scheduledAt.toUTC().toISO(),
+            scheduleSlot: slotKey,
+          });
+        }
+        // Persist the queue-item link before doing slow image/video rendering.
+        await query("update nova_schedule_slots set item_id=$2,status='attaching_media',updated_at=now() where slot_key=$1", [slotKey, item.id]);
+        let autoApproved = item.approved === true || !!state.autoApprove;
         if (["facebook", "instagram"].includes(platform)) {
           let mediaAttached = false;
-          // Prefer an already-approved, correctly licensed image from NOVA's own media library.
-          try { mediaAttached = await attachRelevantLibraryMedia(item, platform, idea); }
-          catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
-          // Generate a new image only when the owner has explicitly enabled the image provider.
-          if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
-            try {
-              const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
-              const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
-              if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
-              const generated = await generatePostImage(idea.imagePrompt);
-              const asset = await saveMedia(item.id, { ...generated, altText: idea.title });
-              await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+          if (platform === "instagram") {
+            // Instagram autonomous slots must be Reels. Recover an already-rendered MP4
+            // after a restart, but never accept a poster/image as a finished Instagram asset.
+            let existingVideo = await getVideoMedia(item.id);
+            if (existingVideo) {
+              await queue.update(item.id, { media: { type: "video", mimeType: existingVideo.mimeType, filename: existingVideo.filename, size: existingVideo.data.length } });
               mediaAttached = true;
-              await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
-            } catch (imageError) {
-              await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+            } else {
+              // Clear stale image/video metadata and storage before retrying Studio rendering.
+              await deleteMedia(item.id);
+              if (item.media) {
+                item = await queue.update(item.id, { media: null });
+              }
+              try { mediaAttached = await attachRelevantLibraryMedia(item, platform, item); }
+              catch (libraryError) { await logEvent("autonomous_library_video_failed", { itemId: item.id, platform, error: libraryError.message }); }
+            }
+          } else {
+            // Facebook may use either an image or a video; preserve any existing attachment.
+            mediaAttached = !!item.media;
+            if (!mediaAttached) try { mediaAttached = await attachRelevantLibraryMedia(item, platform, item); }
+            catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
+            // Generate a new image only when the owner has explicitly enabled the image provider.
+            if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
+              try {
+                const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
+                const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
+                if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
+                const generated = await generatePostImage(item.imagePrompt);
+                const asset = await saveMedia(item.id, { ...generated, altText: item.title });
+                await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
+                mediaAttached = true;
+                await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
+              } catch (imageError) {
+                await logEvent("post_image_generation_failed", { itemId: item.id, error: imageError.message });
+              }
             }
           }
         }
-        if (["facebook", "instagram"].includes(platform) && !(await queue.get(item.id))?.media) {
-          // The autonomous pipeline promises a matched visual; never silently downgrade to text-only.
+        const latestItem = await queue.get(item.id);
+        const mediaReady = platform === "instagram"
+          ? latestItem?.media?.type === "video" && !!(await getVideoMedia(item.id))
+          : platform === "facebook" ? !!latestItem?.media : true;
+        if (!mediaReady) {
+          // Keep the slot retryable: the next dashboard open / scheduler pass resumes media work.
           autoApproved = false;
           await queue.update(item.id, {
             approved: false,
@@ -266,11 +323,14 @@ async function prepareContentHorizon() {
           });
           await logEvent("autonomous_media_required", { itemId: item.id, platform });
         }
+        if (autoApproved && mediaReady && item.approved !== true) {
+          item = await queue.update(item.id, { approved: true, status: "scheduled", reviewNote: null });
+        }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
-          [slotKey, autoApproved ? "scheduled" : "awaiting_approval", item.id]
+          [slotKey, !mediaReady ? "needs_media" : autoApproved ? "scheduled" : "awaiting_approval", item.id]
         );
-        if (autoApproved) await scheduleItem(item, platform, item.scheduledFor);
+        if (autoApproved && mediaReady) await scheduleItem(item, platform, item.scheduledFor);
         await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, nativeGraphicEngine: true });
       } catch (error) {
         await query(
@@ -428,7 +488,7 @@ export async function schedulerTick() {
   ticking = true;
   try {
     await ensureSchema();
-    await prepareContentHorizon();
+    await prepareContentNow();
     await publishDue();
     if (Date.now() - lastMediaPurge > 3_600_000) {
       lastMediaPurge = Date.now();
