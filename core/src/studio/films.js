@@ -53,7 +53,10 @@ function runFfmpeg(ffmpeg, args) {
 export async function encodeFilm({ ffmpeg, film, out, rasterize, audioClips = [], onProgress = () => {} }) {
   const seconds = filmDuration(film);
   const dir = path.dirname(out), silent = path.join(dir, "film-silent.mp4");
-  const child = spawn(ffmpeg, ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-i", "-", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", silent], { stdio: ["pipe", "ignore", "pipe"], timeout: 900000 });
+  // Export social-first portrait video (9:16). Keep the complete animated scene visible
+  // in the foreground and use a softly blurred, full-height crop as the background.
+  const portraitFilter = "[0:v]split=2[bgsrc][fgsrc];[bgsrc]scale=540:960:force_original_aspect_ratio=increase,crop=540:960,boxblur=20:10[bg];[fgsrc]scale=540:304:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[out]";
+  const child = spawn(ffmpeg, ["-y", "-f", "image2pipe", "-framerate", String(FPS), "-i", "-", "-filter_complex", portraitFilter, "-map", "[out]", "-r", String(FPS), "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", silent], { stdio: ["pipe", "ignore", "pipe"], timeout: 900000 });
   let log = "";
   child.stderr.on("data", (d) => { log = (log + d).slice(-300); });
   const done = new Promise((res, rej) => { child.on("error", rej); child.on("close", (c) => (c === 0 ? res() : rej(new Error(`FFmpeg failed (${c}): ${log}`)))); });
