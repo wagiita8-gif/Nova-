@@ -19,7 +19,7 @@ export function validateIdea(obj) {
   const hashtags = obj.hashtags.filter((t) => typeof t === "string").map((t) => t.trim().replace(/\s+/g, "")).filter((t) => t && t.length <= 60).slice(0, 15);
   const idea = { title, caption, hashtags };
   const contentTypes = ["story_episode", "useful_insight", "behind_the_scenes", "brand_demo"];
-  idea.contentType = contentTypes.includes(obj.contentType) ? obj.contentType : "useful_insight";
+  if (contentTypes.includes(obj.contentType)) idea.contentType = obj.contentType;
   if (typeof obj.videoBrief === "string" && obj.videoBrief.trim()) idea.videoBrief = obj.videoBrief.trim().slice(0, 1800);
   if (typeof obj.imagePrompt === "string" && obj.imagePrompt.trim()) idea.imagePrompt = obj.imagePrompt.trim().slice(0, 1800);
   return idea;
