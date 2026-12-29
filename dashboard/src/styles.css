@@ -344,3 +344,57 @@ a { color:#b5a9ff; }
 .member-connected,.member-not-connected{font-size:.78rem;padding:4px 8px;border-radius:999px;background:var(--surface-2,#202020)}
 .member-connected{color:#55c98a}.member-not-connected{color:var(--muted,#999)}
 .member-account-label{overflow-wrap:anywhere;opacity:.8}
+
+
+/* Studio video library: keep intrinsic video dimensions from shrinking the page. */
+.video-library,
+.video-library-card,
+.video-library-meta,
+.video-library-player {
+  width:100%;
+  min-width:0;
+  max-width:100%;
+}
+.video-library-card {
+  display:grid;
+  gap:12px;
+  overflow:hidden;
+}
+.video-library-meta {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:6px 12px;
+  overflow-wrap:anywhere;
+}
+.video-library-meta small {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.video-library-player {
+  display:grid;
+  justify-items:start;
+  gap:10px;
+}
+.studio-video-player {
+  display:block;
+  width:100%;
+  max-width:100%;
+  height:auto;
+  max-height:72vh;
+  aspect-ratio:9 / 16;
+  object-fit:contain;
+  background:#05070b;
+  border:1px solid var(--line);
+  border-radius:12px;
+}
+.video-library progress {
+  display:block;
+  width:100%;
+  max-width:100%;
+}
+@media (max-width:600px) {
+  .video-library-card { padding:12px; }
+  .studio-video-player { max-height:65vh; }
+}
