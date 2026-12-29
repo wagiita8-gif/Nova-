@@ -7,7 +7,7 @@ export const EXPRESSIONS = ["neutral", "happy", "sad", "angry", "surprised", "wi
 export const FRUITS = ["apple", "banana", "mango", "pear", "lemon", "strawberry", "orange"];
 export const POSES = ["standing", "waving", "pointing", "walking"];
 const POSE_FOR = { happy: "waving", wink: "pointing", love: "waving" };
-export const KINDS = ["fruit", "person", "silhouette"];
+export const KINDS = ["fruit", "person", "robot", "silhouette"];
 export const ACCESSORIES = ["none", "glasses", "bow", "cap"];
 export const HAIR_STYLES = ["short", "long", "curly", "bald"];
 
@@ -45,7 +45,8 @@ export function validateAppearance(input = {}) {
     const hair = input.hair || "short";
     if (!HAIR_STYLES.includes(hair)) throw bad(`Hair must be one of: ${HAIR_STYLES.join(", ")}`);
     Object.assign(out, { skin: hex(input.skin, SKINS[0]), hair, hairColor: hex(input.hairColor, "#2b1b12"), outfit: hex(input.outfit, "#3b82f6") });
-  } else Object.assign(out, { coat: hex(input.coat, "#14161f"), rim: hex(input.rim, "#f59e0b") });
+  } else if (kind === "robot") Object.assign(out, { body: hex(input.body, "#64748b"), accent: hex(input.accent, "#22d3ee"), eye: hex(input.eye, "#a5f3fc") });
+  else Object.assign(out, { coat: hex(input.coat, "#14161f"), rim: hex(input.rim, "#f59e0b") });
   return out;
 }
 
@@ -54,6 +55,7 @@ export function describeAppearance(a) {
   const v = validateAppearance(a);
   if (v.kind === "fruit") return `a cartoon ${v.fruit} character with a ${v.fruit === "banana" ? "curved " : "round "}${v.fruit} body in ${v.body}${v.accessory !== "none" ? ` wearing ${v.accessory === "glasses" ? "round glasses" : `a ${v.accessory}`}` : ""}, big expressive eyes`;
   if (v.kind === "person") return `a flat-style cartoon person with ${v.hair} ${v.hairColor} hair, skin ${v.skin}, wearing ${v.outfit}${v.accessory !== "none" ? ` and ${v.accessory}` : ""}`;
+  if (v.kind === "robot") return "a friendly humanoid robot with a metallic body, glowing cyan details and expressive face";
   return "a noir silhouette figure in a dark coat with glowing eyes and a warm rim light";
 }
 
@@ -180,6 +182,13 @@ export function personBody(a, e, { blink = false, look = 0, mouthOpen = 0 } = {}
     ${hairFront(a)}${face(200, 244, 42, a.ink, e, 1, blink, look, mouthOpen)}${accessory(a.accessory, 200, 244, 42, 126, a.ink)}</g>`;
 }
 function personGroup(a, e, blink) { return personBody(a, e, { blink }); }
+
+/** A dedicated friendly humanoid robot with articulated limbs supplied by rig.js. */
+export function robotBody(a, e, { blink = false, look = 0, mouthOpen = 0 } = {}) {
+  const eyeY = 230, eye = (x) => blink ? `<path d="M${x-18} ${eyeY} H${x+18}" stroke="${a.eye}" stroke-width="9" stroke-linecap="round"/>` : `<ellipse cx="${x}" cy="${eyeY}" rx="17" ry="22" fill="${a.eye}"/><circle cx="${x+look}" cy="${eyeY}" r="7" fill="#10202d"/>`;
+  return `<g><rect x="145" y="330" width="110" height="42" rx="14" fill="${a.accent}"/><rect x="105" y="340" width="190" height="125" rx="30" fill="${a.body}" stroke="${a.accent}" stroke-width="8"/><rect x="125" y="365" width="150" height="70" rx="15" fill="#263746"/><circle cx="200" cy="245" r="112" fill="${a.body}" stroke="${a.accent}" stroke-width="9"/><rect x="82" y="225" width="28" height="48" rx="12" fill="${a.accent}"/><rect x="290" y="225" width="28" height="48" rx="12" fill="${a.accent}"/>${eye(160)}${eye(240)}<path d="M170 300 Q200 ${300+mouthOpen*22} 230 300" fill="none" stroke="${a.eye}" stroke-width="8" stroke-linecap="round"/><circle cx="200" cy="110" r="12" fill="${a.accent}"/><path d="M200 110 V135" stroke="${a.accent}" stroke-width="8"/></g>`;
+}
+
 function silhouetteGroup(a, e) {
   const eyeShape = (x) => ({ angry: `<path d="M${x - 14} ${252} L${x + 12} ${262} L${x + 14} ${270} L${x - 12} ${264} Z" fill="#fff"/>`, surprised: `<ellipse cx="${x}" cy="262" rx="13" ry="16" fill="#fff"/>`, happy: `<path d="M${x - 13} 266 Q${x} 248 ${x + 13} 266" ${stroke("#fff", 5)}/>`, sad: `<ellipse cx="${x}" cy="266" rx="12" ry="8" fill="#fff"/>`, worried: `<ellipse cx="${x}" cy="262" rx="11" ry="13" fill="#fff"/>` }[e] || `<ellipse cx="${x}" cy="262" rx="12" ry="9" fill="#fff"/>`);
   return `<path d="M70 500 Q74 352 200 338 Q326 352 330 500 Z" fill="${a.coat}" stroke="${a.rim}" stroke-width="4"/>
@@ -194,7 +203,7 @@ export function characterGroup(appearance, { expression = "neutral", pose = null
   if (!EXPRESSIONS.includes(expression)) throw bad(`Expression must be one of: ${EXPRESSIONS.join(", ")}`);
   const a = validateAppearance(appearance);
   const move = POSES.includes(pose) ? pose : POSE_FOR[expression] || "standing";
-  const inner = a.kind === "fruit" ? fruitGroup(a, expression, move, blink) : a.kind === "person" ? personGroup(a, expression, blink) : silhouetteGroup(a, expression);
+  const inner = a.kind === "fruit" ? fruitGroup(a, expression, move, blink) : a.kind === "person" ? personGroup(a, expression, blink) : a.kind === "robot" ? robotBody(a, expression, { blink }) : silhouetteGroup(a, expression);
   return `<g transform="translate(${x} ${y}) scale(${scale})">${inner}</g>`;
 }
 
