@@ -98,7 +98,7 @@ export default function App() {
     refresh();
     // Idempotent server-side check: opening/reopening the dashboard fills any missing
     // slots for today without duplicating existing items or triggering publication.
-    call("/api/schedule/prepare", "POST", {}).then(() => refresh()).catch((error) => setNotice(error.message));
+    call("/api/schedule/prepare", "POST", {}).then(() => setNotice("NOVA is preparing today’s content and media in the background.")).catch((error) => setNotice(error.message));
     const t = setInterval(refresh, 10000);
     return () => clearInterval(t);
   }, []);
