@@ -22,7 +22,7 @@ NOVA is being developed as a modular AI assistant, conversation archive, messagi
 - Invite-only member accounts now have isolated publishing preferences and private draft queues; member auto-approve defaults ON and is independent from the owner's setting.
 - Invitees can independently authorize their own Facebook Page, linked Instagram professional account, TikTok account and YouTube channel through platform OAuth. Each member's credentials are encrypted separately in PostgreSQL and never returned to the dashboard.
 - Invitee TikTok supports sending a reviewed MP4/MOV video to the user's TikTok inbox as a draft; the user finishes and publishes it inside TikTok.
-- Instagram single-image Feed publishing is implemented for the linked professional account, using the same Facebook Page token and the `instagram_content_publish` permission.
+- Instagram publishing is Reels-only in the current autonomous owner workflow. NOVA requires a finished MP4/MOV video and blocks image-only items before scheduling or publishing.
 - Instagram media is served through short-lived HMAC-signed URLs and converted to a square JPEG copy; the stored original used by Facebook is unchanged.
 - Studio Videos can assemble 1–8 approved images into a vertical MP4 with optional original NOVA-generated music; it requires the FFmpeg self-test to pass.
 - Prompt-directed Animation can save/reopen a film, edit dialogue/gestures/expressions/walks on a scene timeline, assign a distinct saved Gemini prebuilt voice to each character, and export an H.264 MP4 through FFmpeg. Each dialogue event is synthesized using its speaker's selected voice; the speaker-specific audio envelope drives that character's mouth. Lip movement is waveform/energy-driven, not phoneme/viseme-accurate. Voice audition before export, music beds, sound effects and AI-generated footage are not part of this renderer.
@@ -100,7 +100,7 @@ See `core/.env.example`. Important variables:
 
 Never commit `.env` or paste API tokens into public issues or chats. If a token has been exposed, revoke it and issue a replacement.
 
-Instagram publishing requires an attached image. If Gemini image generation is disabled, autonomous Instagram items remain pending for an image to be attached and approved; NOVA will not auto-publish a text-only Instagram item. The public media route exposes only a signed, expiring image URL and does not expose the API key.
+Instagram publishing requires a finished MP4/MOV Reel. If NOVA Studio cannot render the video, the Instagram item remains pending and cannot be scheduled; NOVA never substitutes a static image. Meta Graph API calls use `META_APP_SECRET` to generate `appsecret_proof` server-side. The public media routes expose only signed, expiring URLs and do not expose the API key.
 
 ## WhatsApp Business setup outline
 
