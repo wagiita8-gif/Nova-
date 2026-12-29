@@ -1,12 +1,12 @@
 // One prompt -> a validated film. AI drafts are normalized to the Studio's supported character vocabulary.
-import { validateFilm, ensureDistinctVoices } from "./film.js";
+import { validateFilm, ensureDistinctVoices, SETS } from "./film.js";
 import { DEMO_FILM } from "./demo-film.js";
 import { chatWithHistory } from "../brain.js";
-import { EXPRESSIONS, FRUITS, ACCESSORIES, HAIR_STYLES, validateAppearance } from "./characterArt.js";
+import { EXPRESSIONS, FRUITS, ACCESSORIES, HAIR_STYLES, KINDS, validateAppearance } from "./characterArt.js";
 
 function normalizeAppearance(input = {}) {
   input = input && typeof input === "object" ? input : {};
-  const kind = ["fruit", "person", "silhouette"].includes(input.kind) ? input.kind : "fruit";
+  const kind = KINDS.includes(input.kind) ? input.kind : "fruit";
   const accessory = ACCESSORIES.includes(input.accessory) ? input.accessory : "none";
   if (kind === "fruit") {
     const fruit = FRUITS.includes(input.fruit) ? input.fruit : "apple";
@@ -44,7 +44,7 @@ export function normalizeFilmDraft(film) {
 
 export async function directFilm(prompt, ask = chatWithHistory) {
   const system = `Reply with JSON only: an animated film in exactly the format of this example. Give each cast member a distinct "voice" chosen from these supported prebuilt voices: Achernar, Achird, Algenib, Algieba, Alnilam, Aoede, Autonoe, Callirrhoe, Charon, Despina, Enceladus, Erinome, Fenrir, Gacrux, Iapetus, Kore, Laomedeia, Leda, Orus, Puck, Pulcherrima, Rasalgethi, Sadachbia, Sadaltager, Schedar, Sulafat, Umbriel, Vindemiatrix, Zephyr, Zubenelgenubi.
-Every cast member MUST speak at least once in the film. Every scene MUST contain spoken dialogue events of the form {"who","type":"say","at","dur","text"}; text must be under 90 characters and the duration must leave enough time to speak it. Do not create an action-only or silent film. Use fruit or person characters and the "park" set. Allowed fruit: ${FRUITS.join(", ")}. Allowed hair: ${HAIR_STYLES.join(", ")}. Allowed expressions: ${EXPRESSIONS.join(", ")}. Create 2 to 4 scenes. Example: ${JSON.stringify(DEMO_FILM)}`;
+Every cast member MUST speak at least once in the film. Every scene MUST contain spoken dialogue events of the form {"who","type":"say","at","dur","text"}; text must be under 90 characters and the duration must leave enough time to speak it. Do not create an action-only or silent film. Use fruit, person or robot characters. Choose an appropriate set for each shot from: ${SETS.join(", ")}. Robots use kind "robot". Allowed fruit: ${FRUITS.join(", ")}. Allowed hair: ${HAIR_STYLES.join(", ")}. Allowed expressions: ${EXPRESSIONS.join(", ")}. Create 2 to 4 scenes. Example: ${JSON.stringify(DEMO_FILM)}`;
 
   let request = prompt;
   for (let attempt = 0; attempt < 2; attempt++) {
