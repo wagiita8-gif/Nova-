@@ -2,6 +2,7 @@ import { query } from "./store.js";
 import { getPageAccessToken } from "./platforms/facebook.js";
 import { chatWithHistory } from "./brain.js";
 import { classifyFacebookError } from "./platforms/facebook-errors.js";
+import { addMetaAppSecretProof } from "./platforms/meta-auth.js";
 
 const VERSION = process.env.FB_API_VERSION || "v27.0";
 const PAGE_ID = process.env.FB_PAGE_ID;
@@ -18,6 +19,7 @@ async function graph(path, params = {}) {
   const url = /^https:\/\//i.test(path) ? new URL(path) : new URL(`https://graph.facebook.com/${VERSION}/${path}`);
   for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
   assertGraphUrl(url);
+  addMetaAppSecretProof(url, token);
   const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -37,8 +39,11 @@ async function pages(path, params = {}, maxPages = 100) {
     rows.push(...(data.data || []));
     url = data.paging?.next || null;
     if (!url) break;
-    assertGraphUrl(new URL(url));
-    const response = await fetch(url, { headers: { Authorization: `Bearer ${await getPageAccessToken()}` }, signal: AbortSignal.timeout(30000) });
+    const nextUrl = new URL(url);
+    assertGraphUrl(nextUrl);
+    const token = await getPageAccessToken();
+    addMetaAppSecretProof(nextUrl, token);
+    const response = await fetch(nextUrl, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000) });
     data = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(data?.error?.message || "Facebook pagination failed");
   }
