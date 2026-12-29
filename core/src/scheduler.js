@@ -348,6 +348,9 @@ async function prepareContentHorizon() {
 
 export async function scheduleItem(item, platform, scheduledAt) {
   await ensureSchema();
+  if (platform === "instagram" && (item?.media?.type !== "video" || !(await getVideoMedia(item.id)))) {
+    throw new Error("Instagram scheduling requires a finished MP4/MOV Reel attached to this queue item. Image-only items cannot be scheduled.");
+  }
   const adapter = platforms[platform];
   if (!adapter || !adapter.enabled()) throw new Error(`${platform} is not connected and cannot be scheduled`);
   const result = await query(
@@ -384,6 +387,10 @@ export async function approveAndSchedule(itemInput) {
   const settings = await getScheduleSettings();
   const jobs = [];
   for (const platform of item.platforms || []) {
+    if (platform === "instagram" && (item?.media?.type !== "video" || !(await getVideoMedia(item.id)))) {
+      jobs.push({ platform, scheduled: false, note: "Instagram requires a finished MP4/MOV Reel. Attach a completed Studio video before scheduling; image-only items are blocked." });
+      continue;
+    }
     if (item.scheduleMode === "at") {
       // The user chose an exact time in the composer. This does not depend on the recurring-slot settings.
       const when = item.scheduledFor ? new Date(item.scheduledFor) : null;
