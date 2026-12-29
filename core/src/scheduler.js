@@ -29,6 +29,13 @@ export function setAutonomousLibrary(library, videos = null, graphicRenderer = r
   autonomousFilmRenderer = typeof filmRenderer === "function" ? filmRenderer : null;
 }
 
+// Instagram Reels must come from NOVA's native character-animation film engine.
+ // The image-sequence renderer is a separate fallback for platforms that accept
+ // slideshow-style videos; it must never substitute for an animated Studio story.
+export function shouldUseSlideshowFallback(platform) {
+  return platform !== "instagram";
+}
+
 function imageRelevance(asset, idea) {
   const source = `${asset.title || ""} ${asset.prompt || ""}`.toLowerCase();
   const words = `${idea.title || ""} ${idea.caption || ""} ${idea.imagePrompt || ""}`.toLowerCase()
@@ -46,11 +53,11 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  // Create a NOVA-native original poster for either platform. It is a Facebook
-  // image option and a safe local slideshow fallback if Instagram film direction
-  // or character rendering is temporarily unavailable.
+  // Facebook can use an original NOVA poster. Instagram does not generate a
+  // poster here: its autonomous output is a native animated Studio film, not a
+  // sequence of still images assembled into an MP4.
   let nativeAsset = null;
-  {
+  if (platform === "facebook") {
     try {
       const graphic = await autonomousGraphicRenderer("poster", {
         title: String(idea.title || "NOVA update").slice(0, 120),
@@ -74,9 +81,8 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     }
   }
 
-  // Prefer NOVA's character-animation film engine. If direction or free-tier voice
-  // generation fails, fall back to NOVA's local MP4 renderer using the original
-  // Studio poster and relevant approved library assets. Never send Instagram an image.
+  // Native Studio animation is always attempted first. Slideshow assembly is
+  // permitted only on platforms where it is an acceptable substitute.
   if ((nativeAsset || platform === "instagram") && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     let video = null;
     let videoSource = null;
@@ -88,7 +94,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
         await logEvent("autonomous_character_film_failed", { itemId: item.id, platform, error: filmError.message });
       }
     }
-    if (!videoSource && autonomousVideos) {
+    if (!videoSource && autonomousVideos && shouldUseSlideshowFallback(platform)) {
       try {
         await autonomousVideos.assertReady();
         const selectedAssets = [nativeAsset, ...ranked.slice(0, 3).map((entry) => entry.asset)].filter(Boolean);
@@ -122,10 +128,13 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     }
   }
 
-  // Instagram is deliberately video-only in the autonomous pipeline. Never silently
-  // downgrade a failed Reel render to a static poster; leave the slot retryable instead.
+  // Instagram is native-animation-only in the autonomous pipeline. Do not
+  // downgrade a failed Studio film to a still-image slideshow or static poster.
+  // Leave the slot retryable so the next preparation pass can retry the real film.
   if (platform === "instagram") {
-    await logEvent("autonomous_instagram_video_required", { itemId: item.id, videoReady: false });
+    await logEvent("autonomous_instagram_native_film_required", {
+      itemId: item.id, videoReady: false, slideshowFallback: "blocked",
+    });
     return false;
   }
 
