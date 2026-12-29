@@ -174,17 +174,117 @@ const studioCreator = createCreator({ db: studioDb, chat: chatWithHistory, image
 const studioFilms = createFilms({ db: studioDb, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer(),
   narrate: (args, uid) => studioCreator.narrate(args, uid), audio: (id, uid) => studioCreator.audio(id, uid) });
 
-// Autonomous content can now use the same character-animation renderer exposed in Studio.
-// All rendering stays local in FFmpeg; voice generation uses the configured free-tier engine.
+// NOVA's autonomous showrunner chooses between recurring fiction, useful explainers,
+// honest behind-the-scenes stories and specific brand demonstrations. Every route ends
+// in the same native Studio character-animation renderer and produces a voiced MP4.
+async function getAutonomousStoryEpisode(idea) {
+  const slotKey = String(idea.scheduleSlot || idea.id || `adhoc:${idea.title}`);
+  await studioStory.ensure();
+  await dbQuery(`create table if not exists nova_autonomous_story_slots (
+    slot_key text primary key, series_id text not null, episode_id text not null,
+    created_at timestamptz not null default now()
+  )`);
+  const linked = (await dbQuery("select series_id,episode_id from nova_autonomous_story_slots where slot_key=$1", [slotKey])).rows[0];
+  if (linked) {
+    const bible = await studioStory.storyBible(linked.series_id);
+    const episode = await studioStory.getEpisode(linked.episode_id);
+    if (episode?.script) return { ...bible, episode };
+  }
+
+  let seriesList = await studioStory.listSeries("nova_media");
+  if (!seriesList.length) {
+    // A starter recurring cast gives NOVA a continuity-capable series from day one.
+    const starter = await studioStory.createFromTemplate("fruit_drama", "nova_media");
+    seriesList = [starter.series];
+  }
+  const series = seriesList.find((entry) => entry.status === "active") || seriesList[0];
+  const bible = await studioStory.storyBible(series.id);
+  if (bible.characters.length < 2) throw new Error(`The Studio series "${series.title}" needs at least two active characters before NOVA can produce an episode.`);
+  const number = await studioStory.nextEpisodeNumber(series.id);
+  const outline = await studioStoryAI.proposeEpisode({ ...bible, number });
+  const episode = await studioStory.addEpisode(series.id, {
+    number, title: outline.title, logline: outline.logline, status: "outlined", outline
+  });
+  const drafted = await studioStoryAI.draftScript({ ...bible, episode: { ...episode, outline }, maxSeconds: 45 });
+  const savedEpisode = await studioStory.saveScript(episode.id, { script: drafted.script, flags: drafted.flags, status: "scripted" });
+  await dbQuery(
+    "insert into nova_autonomous_story_slots(slot_key,series_id,episode_id) values($1,$2,$3) on conflict(slot_key) do nothing",
+    [slotKey, series.id, episode.id]
+  );
+  if (outline.setsUp) await studioStory.addEvent(series.id, { episodeId: episode.id, kind: "cliffhanger", text: outline.setsUp, characters: [] });
+  await studioStory.addEvent(series.id, { episodeId: episode.id, kind: "fact", text: `Episode ${number}: ${outline.title}. ${outline.logline}`, characters: [] });
+  return { ...bible, episode: savedEpisode };
+}
+
+function autonomousStoryFilmPrompt(bible, episode) {
+  const speakers = [...new Set((episode.script?.scenes || []).flatMap((scene) => (scene.lines || []).map((line) => line.character)).filter((name) => name !== "Narrator"))];
+  const cast = bible.characters.filter((character) => speakers.some((name) => name.toLowerCase() === character.name.toLowerCase()));
+  if (cast.length < 2) throw new Error("The story episode needs at least two recurring Studio characters.");
+  const castBrief = cast.map((c) => `${c.name}: ${c.role}. Appearance: ${JSON.stringify(c.appearance)}. Personality: ${(c.personality?.traits || []).join(", ")}. Speech: ${c.personality?.speech || "natural"}.`).join("\n");
+  const scriptBrief = episode.script.scenes.map((scene, i) =>
+    `Scene ${i + 1} (${scene.durationSec}s, ${scene.setting}): ${scene.summary}\n${scene.lines.map((line) => `${line.character}: ${line.text}`).join("\n")}`
+  ).join("\n\n");
+  return `Create a voiced, animated 9:16 episode of the established fictional series "${bible.series.title}". Episode ${episode.number}: "${episode.title}". Premise: ${bible.series.premise}. Tone: ${bible.series.tone}. Visual style: ${bible.series.styleGuide}.
+This is a continuing story, NOT an advertisement. Preserve the exact recurring character identities, names, appearances and personalities below; do not invent replacement cast members. The cast members in this episode must all appear and speak. Use the provided scene progression and dialogue as the source of truth; preserve the story beats and dialogue faithfully while adapting timing to the animation engine. Show expressive acting, movement, reactions, visual storytelling and clear scene transitions. Keep the ending consistent with the episode's resolution or cliffhanger.
+RECURRING CAST:
+${castBrief}
+EPISODE SCRIPT:
+${scriptBrief}
+Use 2 to 4 scenes, a clear visual hook, natural dialogue and a satisfying story progression. Do not mention NOVA or advertise a product unless the actual fictional story requires it.`;
+}
+
 async function renderAutonomousFilm(idea) {
-  const topic = [idea.title, idea.caption, idea.description].filter(Boolean).join(". ").slice(0, 1600);
-  const film = await directFilm(`Create a concise 9:16 social video about: ${topic}. Aim for roughly 30 seconds, with a clear hook, useful middle and memorable ending. Keep dialogue natural and platform-appropriate.`);
+  const contentType = ["story_episode", "useful_insight", "behind_the_scenes", "brand_demo"].includes(idea.contentType)
+    ? idea.contentType : "useful_insight";
+  let prompt;
+  let storyEpisode = null;
+  let storyBible = null;
+  if (contentType === "story_episode") {
+    const story = await getAutonomousStoryEpisode(idea);
+    storyEpisode = story.episode;
+    storyBible = story;
+    prompt = autonomousStoryFilmPrompt(story, story.episode);
+    // Keep the feed caption tied to the actual episode rather than a generic brand caption.
+    if (idea.id) await queue.update(idea.id, {
+      title: story.episode.title,
+      caption: story.episode.logline,
+      contentType,
+      storySeriesId: story.series.id,
+      storyEpisodeId: story.episode.id,
+    });
+  } else {
+    const treatment = idea.videoBrief || idea.caption || idea.title;
+    const direction = contentType === "brand_demo"
+      ? "Create a specific, honest NOVA capability demonstration. Use a short character-led problem/solution scene: show the problem, dramatize the relevant capability, then show the result. Use NOVA's recurring fruit characters as presenters/actors where helpful. Never depict features that are not stated in the supplied post."
+      : contentType === "behind_the_scenes"
+        ? "Create an honest, character-led behind-the-scenes explanation of the stated NOVA workflow. Show the steps visually; do not invent access, integrations, or completed work."
+        : "Create a useful, entertaining mini-explainer with recurring fruit characters. Teach one clear idea through a tiny story, not a sales pitch.";
+    prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction} Use a strong first-second hook, 2 to 4 connected scenes, expressive character acting, distinct dialogue voices, meaningful visual action and a memorable ending. Do not make every scene a NOVA advertisement. Keep it under 40 seconds and family-friendly.`;
+  }
+
+  let film = await directFilm(prompt);
+  if (storyEpisode && storyBible) {
+    const recurring = storyBible.characters;
+    const byName = new Map(recurring.map((c) => [c.name.toLowerCase(), c]));
+    film.cast = film.cast.map((member) => {
+      const established = byName.get(String(member.name || "").toLowerCase());
+      if (!established) throw new Error(`Studio story continuity error: "${member.name}" is not a character in "${storyBible.series.title}".`);
+      return { ...member, name: established.name, appearance: established.appearance };
+    });
+    const usedNames = new Set(film.cast.map((member) => member.name.toLowerCase()));
+    const missing = [...new Set((storyEpisode.script?.scenes || []).flatMap((scene) => scene.lines || []).map((line) => line.character).filter((name) => name !== "Narrator"))]
+      .filter((name) => !usedNames.has(name.toLowerCase()));
+    if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
+  }
   const saved = await studioFilms.save(film, "owner");
   const job = await studioFilms.render(saved.id, "owner", { includeVoices: true });
   const deadline = Date.now() + 14 * 60 * 1000;
   while (Date.now() < deadline) {
     const status = (await studioVideos.list("owner")).find((entry) => entry.id === job.id);
-    if (status?.status === "ready") return await studioVideos.file(job.id, "owner");
+    if (status?.status === "ready") {
+      if (storyEpisode) await studioStory.setEpisodeStatus(storyEpisode.id, "produced");
+      return await studioVideos.file(job.id, "owner");
+    }
     if (status?.status === "failed") throw new Error(status.error || "Character animation render failed.");
     await new Promise((resolve) => setTimeout(resolve, 1500));
   }

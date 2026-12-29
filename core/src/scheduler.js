@@ -46,29 +46,31 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  // First create an original, provider-free NOVA graphic for this exact post.
-  // Studio renders NOVA's own SVG compositions locally to PNG.
+  // Facebook can use a Studio poster as well as video. Instagram skips poster
+  // generation entirely: its autonomous creative is a native Studio Reel.
   let nativeAsset = null;
-  try {
-    const graphic = await autonomousGraphicRenderer("poster", {
-      title: String(idea.title || "NOVA update").slice(0, 120),
-      subtitle: String(idea.caption || idea.description || idea.body || idea.title || "").slice(0, 200),
-    }, { size: sizeForPlatform(platform), genre: "entertainment" });
-    if (graphic?.data && graphic.mimeType === "image/png") {
-      nativeAsset = await autonomousLibrary.saveAsset({
-        method: "template_graphic",
-        provider: "nova-native-studio",
-        title: `NOVA original: ${String(idea.title || "Social post").slice(0, 120)}`,
-        prompt: `Original NOVA-designed ${platform} post graphic for: ${String(idea.title || "")}. ${String(idea.caption || "")}`.slice(0, 1800),
-        mimeType: graphic.mimeType,
-        data: graphic.data,
-        status: "approved",
-        meta: { ...(graphic.meta || {}), generatedFor: platform, autonomous: true, engine: "nova-svg-templates" },
-      });
-      await logEvent("autonomous_native_graphic_created", { itemId: item.id, assetId: nativeAsset.id, platform, method: "nova-svg-templates" });
+  if (platform !== "instagram") {
+    try {
+      const graphic = await autonomousGraphicRenderer("poster", {
+        title: String(idea.title || "NOVA update").slice(0, 120),
+        subtitle: String(idea.caption || idea.description || idea.body || idea.title || "").slice(0, 200),
+      }, { size: sizeForPlatform(platform), genre: "entertainment" });
+      if (graphic?.data && graphic.mimeType === "image/png") {
+        nativeAsset = await autonomousLibrary.saveAsset({
+          method: "template_graphic",
+          provider: "nova-native-studio",
+          title: `NOVA original: ${String(idea.title || "Social post").slice(0, 120)}`,
+          prompt: `Original NOVA-designed ${platform} post graphic for: ${String(idea.title || "")}. ${String(idea.caption || "")}`.slice(0, 1800),
+          mimeType: graphic.mimeType,
+          data: graphic.data,
+          status: "approved",
+          meta: { ...(graphic.meta || {}), generatedFor: platform, autonomous: true, engine: "nova-svg-templates" },
+        });
+        await logEvent("autonomous_native_graphic_created", { itemId: item.id, assetId: nativeAsset.id, platform, method: "nova-svg-templates" });
+      }
+    } catch (graphicError) {
+      await logEvent("autonomous_native_graphic_failed", { itemId: item.id, platform, error: graphicError.message });
     }
-  } catch (graphicError) {
-    await logEvent("autonomous_native_graphic_failed", { itemId: item.id, platform, error: graphicError.message });
   }
 
   // Prefer NOVA's character-animation film engine. If free-tier voice generation
@@ -88,7 +90,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     if (!videoSource && autonomousVideos) {
       try {
         await autonomousVideos.assertReady();
-        const selectedAssets = [nativeAsset, ...ranked.slice(0, 3).map((entry) => entry.asset)];
+        const selectedAssets = [nativeAsset, ...ranked.slice(0, 3).map((entry) => entry.asset)].filter(Boolean);
         const job = await autonomousVideos.create({
           assetIds: selectedAssets.map((asset) => asset.id),
           secondsEach: 3,
@@ -114,7 +116,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
       const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(idea.title || "nova-post").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
       const stored = await consumeVideoUpload(upload.uploadId, item.id);
       await queue.update(item.id, { media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size } });
-      await logEvent("autonomous_library_video_attached", { itemId: item.id, assetId: nativeAsset.id, platform, source: videoSource });
+      await logEvent("autonomous_library_video_attached", { itemId: item.id, assetId: nativeAsset?.id || null, platform, source: videoSource });
       return true;
     }
   }
