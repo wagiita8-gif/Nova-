@@ -5,6 +5,7 @@ import { chatWithHistory } from "../brain.js";
 import { EXPRESSIONS, FRUITS, ACCESSORIES, HAIR_STYLES, validateAppearance } from "./characterArt.js";
 
 function normalizeAppearance(input = {}) {
+  input = input && typeof input === "object" ? input : {};
   const kind = ["fruit", "person", "silhouette"].includes(input.kind) ? input.kind : "fruit";
   const accessory = ACCESSORIES.includes(input.accessory) ? input.accessory : "none";
   if (kind === "fruit") {
