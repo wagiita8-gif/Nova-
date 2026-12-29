@@ -277,12 +277,27 @@ async function renderAutonomousFilm(idea) {
     if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
   }
   const saved = await studioFilms.save(film, "owner");
-  const job = await studioFilms.render(saved.id, "owner", { includeVoices: true });
+  let job;
+  let voiceFallback = false;
+  try {
+    job = await studioFilms.render(saved.id, "owner", { includeVoices: true });
+  } catch (voiceError) {
+    // Free-tier TTS quotas can run out independently of film direction and FFmpeg.
+    // Keep the original dialogue, captions and animated lip movement; render the MP4
+    // silently rather than abandoning the Instagram Reel.
+    if (!/narration|quota|rate limit|429|generate_content_free_tier_requests/i.test(String(voiceError.message))) throw voiceError;
+    voiceFallback = true;
+    await logEvent("autonomous_character_film_voice_fallback", {
+      itemId: idea.id || null, reason: String(voiceError.message).slice(0, 300),
+    });
+    job = await studioFilms.render(saved.id, "owner", { includeVoices: false });
+  }
   const deadline = Date.now() + 14 * 60 * 1000;
   while (Date.now() < deadline) {
     const status = (await studioVideos.list("owner")).find((entry) => entry.id === job.id);
     if (status?.status === "ready") {
       if (storyEpisode) await studioStory.setEpisodeStatus(storyEpisode.id, "produced");
+      if (voiceFallback) await logEvent("autonomous_character_film_ready_silent", { itemId: idea.id || null, videoId: job.id });
       return await studioVideos.file(job.id, "owner");
     }
     if (status?.status === "failed") throw new Error(status.error || "Character animation render failed.");

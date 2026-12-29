@@ -79,8 +79,9 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
       if (busy) throw httpError(409, "A video is already rendering.");
       busy = true;
       try {
-        const used = await db.query("select count(*)::int as n from nova_videos where status<>'failed' and created_at > now() - interval '1 day'");
-        if (used.rows[0].n >= dailyLimit) throw httpError(429, `Limit of ${dailyLimit} videos in 24 hours reached.`);
+        const limit = Number(process.env.NOVA_RENDER_DAILY_LIMIT) || dailyLimit;
+        const used = await db.query("select count(*)::int as n from nova_videos where owner_id='owner' and status<>'failed' and created_at > now() - interval '1 day'");
+        if (used.rows[0].n >= limit) throw httpError(429, `Limit of ${limit} videos in 24 hours reached.`);
         const images = [];
         for (const assetId of assetIds) {
           const asset = await library.getAsset(assetId);

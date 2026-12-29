@@ -46,10 +46,11 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  // Facebook can use a Studio poster as well as video. Instagram skips poster
-  // generation entirely: its autonomous creative is a native Studio Reel.
+  // Create a NOVA-native original poster for either platform. It is a Facebook
+  // image option and a safe local slideshow fallback if Instagram film direction
+  // or character rendering is temporarily unavailable.
   let nativeAsset = null;
-  if (platform !== "instagram") {
+  {
     try {
       const graphic = await autonomousGraphicRenderer("poster", {
         title: String(idea.title || "NOVA update").slice(0, 120),
@@ -73,9 +74,9 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
     }
   }
 
-  // Prefer NOVA's character-animation film engine. If free-tier voice generation
-  // is unavailable or the film cannot render, fall back to NOVA's local slideshow
-  // renderer rather than buying a provider or silently dropping the visual.
+  // Prefer NOVA's character-animation film engine. If direction or free-tier voice
+  // generation fails, fall back to NOVA's local MP4 renderer using the original
+  // Studio poster and relevant approved library assets. Never send Instagram an image.
   if ((nativeAsset || platform === "instagram") && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     let video = null;
     let videoSource = null;

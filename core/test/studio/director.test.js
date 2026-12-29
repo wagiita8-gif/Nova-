@@ -29,3 +29,26 @@ test("a directed film is regenerated rather than accepted without dialogue in ev
   );
   assert.equal(calls, 2);
 });
+
+
+test("unsupported AI character labels are normalized without discarding the film", async () => {
+  const film = structuredClone(DEMO_FILM);
+  film.cast[0].appearance = { kind: "fruit", fruit: "dragonfruit", accessory: "crown" };
+  film.cast[1].appearance = { kind: "person", hair: "spiky" };
+  for (const scene of film.scenes) {
+    for (const start of Object.values(scene.start)) start.expression = "curious";
+    for (const shot of scene.shots) for (const event of shot.events) {
+      if (event.type === "expression") event.value = "curious";
+    }
+  }
+  const made = await directFilm("A short story", async () => JSON.stringify(film));
+  assert.equal(made.cast[0].appearance.fruit, "apple");
+  assert.equal(made.cast[0].appearance.accessory, "none");
+  assert.equal(made.cast[1].appearance.hair, "short");
+  for (const scene of made.scenes) {
+    for (const start of Object.values(scene.start)) assert.equal(start.expression, "neutral");
+    for (const shot of scene.shots) for (const event of shot.events) {
+      if (event.type === "expression") assert.equal(event.value, "neutral");
+    }
+  }
+});
