@@ -196,6 +196,20 @@ async function ensureSchema() {
 
 export async function ensureSchedulerSchema() { await ensureSchema(); }
 
+let preparingContent = false;
+/** Owner dashboard wake-up: prepare the content buffer only; never publishes due jobs. */
+export async function prepareContentNow() {
+  if (preparingContent) return { status: "already_running" };
+  preparingContent = true;
+  try {
+    await ensureSchema();
+    await prepareContentHorizon();
+    return { status: "checked" };
+  } finally {
+    preparingContent = false;
+  }
+}
+
 async function prepareContentHorizon() {
   const state = await getState();
   // Pause stops external publishing, not preparation of the rolling content buffer.
@@ -204,7 +218,7 @@ async function prepareContentHorizon() {
   const configuredHorizon = Number.parseInt(process.env.NOVA_CONTENT_HORIZON_DAYS || "3", 10);
   const horizonDays = Number.isFinite(configuredHorizon) ? Math.max(1, Math.min(14, configuredHorizon)) : 3;
   const today = DateTime.now().setZone(settings.timezone).startOf("day");
-  for (let offset = 1; offset <= horizonDays; offset++) {
+  for (let offset = 0; offset < horizonDays; offset++) {
     const targetDate = today.plus({ days: offset });
     const weekday = targetDate.weekday;
     for (const [platform, config] of Object.entries(settings.platforms)) {
@@ -216,29 +230,42 @@ async function prepareContentHorizon() {
          values($1,$2,$3,$4,'generating')
          on conflict(slot_key) do update set status='generating',updated_at=now()
          where ((nova_schedule_slots.status='failed' and nova_schedule_slots.item_id is null and nova_schedule_slots.updated_at < now()-interval '15 minutes')
-            or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes'))
+            or (nova_schedule_slots.status='generating' and nova_schedule_slots.updated_at < now()-interval '15 minutes')
+            or (nova_schedule_slots.status='needs_media' and nova_schedule_slots.item_id is not null and nova_schedule_slots.updated_at < now()-interval '15 minutes'))
            and nova_schedule_slots.attempts < 5
          returning slot_key`,
         [slotKey, platform, targetDate.toISODate(), time]
       );
       if (!claimed.rowCount) continue;
       try {
-        const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${targetDate.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, { ...(await buildIdeaContext()), platform });
-        // NOVA's own Studio graphics engine now supplies Instagram visuals without an external image provider.
-        let autoApproved = !!state.autoApprove;
-        const item = await queue.add({
-          ...idea,
-          platforms: [platform],
-          status: autoApproved ? "scheduled" : "pending",
-          approved: autoApproved,
-          generatedBy: "autonomous_scheduler",
-          scheduledFor: targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 }).toUTC().toISO(),
-          scheduleSlot: slotKey,
-        });
+        const scheduledAt = targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 });
+        // Do not create today's slot after its configured publish time has already passed.
+        if (scheduledAt <= DateTime.now().setZone(settings.timezone)) {
+          await query("update nova_schedule_slots set status='skipped_past_time',updated_at=now() where slot_key=$1", [slotKey]);
+          continue;
+        }
+        // Recover an item created just before a worker restart, even if the slot link was not written yet.
+        let item = (await queue.all()).find((candidate) => candidate.scheduleSlot === slotKey);
+        if (!item) {
+          const idea = await generateIdea(`Create a platform-appropriate ${platform} post for ${targetDate.toISODate()} at ${time}. Keep NOVA's first-person identity present naturally. Balance self-promotion with genuinely useful content; avoid repeating generic content. Topic: current relevant engaging content.`, { ...(await buildIdeaContext()), platform });
+          const autoApprovedAtCreation = !!state.autoApprove;
+          item = await queue.add({
+            ...idea,
+            platforms: [platform],
+            status: autoApprovedAtCreation ? "scheduled" : "pending",
+            approved: autoApprovedAtCreation,
+            generatedBy: "autonomous_scheduler",
+            scheduledFor: scheduledAt.toUTC().toISO(),
+            scheduleSlot: slotKey,
+          });
+        }
+        // Persist the queue-item link before doing slow image/video rendering.
+        await query("update nova_schedule_slots set item_id=$2,status='attaching_media',updated_at=now() where slot_key=$1", [slotKey, item.id]);
+        let autoApproved = item.approved === true || !!state.autoApprove;
         if (["facebook", "instagram"].includes(platform)) {
-          let mediaAttached = false;
-          // Prefer an already-approved, correctly licensed image from NOVA's own media library.
-          try { mediaAttached = await attachRelevantLibraryMedia(item, platform, idea); }
+          let mediaAttached = !!item.media;
+          // Resume safely: never render or attach a second asset if this item already has media.
+          if (!mediaAttached) try { mediaAttached = await attachRelevantLibraryMedia(item, platform, item); }
           catch (libraryError) { await logEvent("autonomous_library_media_failed", { itemId: item.id, error: libraryError.message }); }
           // Generate a new image only when the owner has explicitly enabled the image provider.
           if (!mediaAttached && process.env.GEMINI_IMAGE_ENABLED === "true") {
@@ -246,8 +273,8 @@ async function prepareContentHorizon() {
               const dailyLimit = Math.max(0, Math.min(Number.parseInt(process.env.GEMINI_IMAGE_DAILY_LIMIT || "1", 10) || 0, 10));
               const dayKey = DateTime.now().setZone(settings.timezone).toISODate();
               if (!(await reserveDailyImage(dailyLimit, dayKey))) throw new Error(`Daily AI image limit (${dailyLimit}) reached. Attach an image manually, or raise GEMINI_IMAGE_DAILY_LIMIT after checking billing.`);
-              const generated = await generatePostImage(idea.imagePrompt);
-              const asset = await saveMedia(item.id, { ...generated, altText: idea.title });
+              const generated = await generatePostImage(item.imagePrompt);
+              const asset = await saveMedia(item.id, { ...generated, altText: item.title });
               await queue.update(item.id, { media: { type: "image", mimeType: asset.mimeType, altText: asset.altText } });
               mediaAttached = true;
               await logEvent("post_image_generated", { itemId: item.id, mimeType: asset.mimeType, bytes: asset.size });
@@ -428,7 +455,7 @@ export async function schedulerTick() {
   ticking = true;
   try {
     await ensureSchema();
-    await prepareContentHorizon();
+    await prepareContentNow();
     await publishDue();
     if (Date.now() - lastMediaPurge > 3_600_000) {
       lastMediaPurge = Date.now();
