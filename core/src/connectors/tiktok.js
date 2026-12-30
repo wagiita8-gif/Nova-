@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { load, save } from "../store.js";
-import { getVideoMedia } from "../media.js";
+import { getTikTokVideoUrl } from "../media.js";
 
 const API = "https://open.tiktokapis.com";
 const environment = () => process.env.TIKTOK_ENVIRONMENT === "sandbox" ? "sandbox" : "production";
@@ -61,9 +61,11 @@ async function apiJson(path, accessToken, body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || (data.error?.code && data.error.code !== "ok")) {
-    const error = new Error(data.error?.message || data.error_description || `TikTok API request failed (${response.status})`);
+    const code = data.error?.code || null;
+    const message = data.error?.message || data.error_description || `TikTok API request failed (${response.status})`;
+    const error = new Error(code && code !== "ok" ? `TikTok API error [${code}]: ${message}` : message);
     error.statusCode = response.status >= 400 && response.status < 500 ? 400 : 502;
-    error.tiktokCode = data.error?.code || data.error || null;
+    error.tiktokCode = code || data.error || null;
     throw error;
   }
   return data.data || {};
@@ -193,9 +195,8 @@ export async function queryTikTokCreatorInfo() {
 export async function publishTikTokVideo(item, options = {}) {
   if (options.consent !== true) throw Object.assign(new Error("Explicit confirmation is required before sending this video to TikTok."), { statusCode: 400 });
   if (!item?.id) throw Object.assign(new Error("A valid NOVA queue item is required."), { statusCode: 400 });
-  const media = await getVideoMedia(item.id);
-  if (!media?.data?.length) throw Object.assign(new Error("This queue item has no attached video."), { statusCode: 400 });
-  if (media.data.length > 64 * 1024 * 1024) throw Object.assign(new Error("TikTok's single-chunk upload limit is 64 MB. This video is too large."), { statusCode: 400 });
+  const videoUrl = await getTikTokVideoUrl(item.id);
+  if (!videoUrl) throw Object.assign(new Error("This queue item has no attached video."), { statusCode: 400 });
   const token = await getTikTokAccessToken();
   const creator = await apiJson("/v2/post/publish/creator_info/query/", token, {});
   const privacy = String(options.privacyLevel || "");
@@ -205,7 +206,7 @@ export async function publishTikTokVideo(item, options = {}) {
   if (!Array.isArray(creator.privacy_level_options) || !creator.privacy_level_options.includes(privacy)) {
     throw Object.assign(new Error("Choose a privacy level currently allowed by the connected TikTok account."), { statusCode: 400 });
   }
-  const title = String(item.caption || item.title || "").slice(0, 2200);
+  const title = String(options.title || item.caption || item.title || "").slice(0, 2200);
   const init = await apiJson("/v2/post/publish/video/init/", token, {
     post_info: {
       title,
@@ -213,38 +214,24 @@ export async function publishTikTokVideo(item, options = {}) {
       disable_comment: options.disableComment === true,
       disable_duet: options.disableDuet === true,
       disable_stitch: options.disableStitch === true,
-      brand_content_toggle: false,
-      brand_organic_toggle: false
+      brand_content_toggle: options.brandContentToggle === true,
+      brand_organic_toggle: options.brandOrganicToggle === true
     },
     source_info: {
-      source: "FILE_UPLOAD",
-      video_size: media.data.length,
-      chunk_size: media.data.length,
-      total_chunk_count: 1
+      source: "PULL_FROM_URL",
+      video_url: videoUrl
     }
   });
-  if (!init.publish_id || !init.upload_url) throw new Error("TikTok did not return the upload details.");
-  const upload = await fetch(init.upload_url, {
-    method: "PUT",
-    headers: {
-      "Content-Type": media.mimeType || "video/mp4",
-      "Content-Length": String(media.data.length),
-      "Content-Range": `bytes 0-${media.data.length - 1}/${media.data.length}`
-    },
-    body: media.data,
-    signal: AbortSignal.timeout(120000)
-  });
-  if (!upload.ok) throw new Error(`TikTok video upload failed (${upload.status}).`);
+  if (!init.publish_id) throw new Error("TikTok did not return a publish ID after accepting the video URL.");
   const status = await apiJson("/v2/post/publish/status/fetch/", token, { publish_id: init.publish_id });
   return {
     ok: ["PUBLISH_COMPLETE", "PROCESSING_UPLOAD", "PROCESSING_DOWNLOAD", "SEND_TO_USER_INBOX"].includes(status.status),
     publishId: init.publish_id,
     status: status.status || "PROCESSING",
-    note: status.status === "PUBLISH_COMPLETE" ? "TikTok confirmed the video was published." : "TikTok accepted the video upload. Processing may continue; check the TikTok publish status before retrying.",
+    note: status.status === "PUBLISH_COMPLETE" ? "TikTok confirmed the video was published." : "TikTok accepted the video URL. Processing may continue; check the TikTok publish status before retrying.",
     uncertain: !["PUBLISH_COMPLETE"].includes(status.status)
   };
 }
-
 export async function queryTikTokPublishStatus(publishId) {
   if (!publishId || typeof publishId !== "string" || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });
   const token = await getTikTokAccessToken();
