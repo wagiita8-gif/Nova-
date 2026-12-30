@@ -33,7 +33,7 @@ export function setAutonomousLibrary(library, videos = null, graphicRenderer = r
  // The image-sequence renderer is a separate fallback for platforms that accept
  // slideshow-style videos; it must never substitute for an animated Studio story.
 export function shouldUseSlideshowFallback(platform) {
-  return platform !== "instagram";
+  return !["instagram", "tiktok"].includes(platform);
 }
 
 function imageRelevance(asset, idea) {
@@ -45,7 +45,7 @@ function imageRelevance(asset, idea) {
 }
 
 async function attachRelevantLibraryMedia(item, platform, idea) {
-  if (!autonomousLibrary || !["facebook", "instagram"].includes(platform)) return false;
+  if (!autonomousLibrary || !["facebook", "instagram", "tiktok"].includes(platform)) return false;
   const assets = await autonomousLibrary.listAssets({ status: "approved", limit: 100 });
   const ranked = assets
     .filter((asset) => asset.kind === "image" && asset.license && asset.license !== "unknown")
@@ -83,7 +83,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
 
   // Native Studio animation is always attempted first. Slideshow assembly is
   // permitted only on platforms where it is an acceptable substitute.
-  if ((nativeAsset || platform === "instagram") && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+  if ((nativeAsset || ["instagram", "tiktok"].includes(platform)) && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     let video = null;
     let videoSource = null;
     if (autonomousFilmRenderer) {
@@ -131,9 +131,9 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
   // Instagram is native-animation-only in the autonomous pipeline. Do not
   // downgrade a failed Studio film to a still-image slideshow or static poster.
   // Leave the slot retryable so the next preparation pass can retry the real film.
-  if (platform === "instagram") {
-    await logEvent("autonomous_instagram_native_film_required", {
-      itemId: item.id, videoReady: false, slideshowFallback: "blocked",
+  if (["instagram", "tiktok"].includes(platform)) {
+    await logEvent("autonomous_native_film_required", {
+      itemId: item.id, platform, videoReady: false, slideshowFallback: "blocked",
     });
     return false;
   }
@@ -158,7 +158,7 @@ export async function getScheduleSettings() {
   const merged = { ...DEFAULTS, ...saved, platforms: { ...DEFAULTS.platforms, ...(saved.platforms || {}) } };
   for (const [name, adapter] of Object.entries(platforms)) {
     merged.platforms[name] = { ...DEFAULTS.platforms[name], ...(merged.platforms[name] || {}) };
-    if (!adapter.enabled() || adapter.scheduleSupported === false) merged.platforms[name].enabled = false;
+    if (!adapter.enabled() || (adapter.scheduleSupported === false && adapter.preparationSupported !== true)) merged.platforms[name].enabled = false;
   }
   return merged;
 }
@@ -171,7 +171,7 @@ export async function setScheduleSettings(input = {}) {
   for (const name of Object.keys(platforms)) {
     const p = input.platforms?.[name];
     if (!p) continue;
-    if (p.enabled && platforms[name].scheduleSupported === false) throw new Error(`${name} requires per-post confirmation and cannot use autonomous scheduling yet`);
+    if (p.enabled && platforms[name].scheduleSupported === false && platforms[name].preparationSupported !== true) throw new Error(`${name} requires per-post confirmation and cannot use autonomous scheduling yet`);
     if (p.enabled && !platforms[name].enabled()) throw new Error(`${name} is not connected; connect it before enabling its schedule`);
     const days = [...new Set((Array.isArray(p.days) ? p.days : []).map(Number))].filter((d) => Number.isInteger(d) && d >= 1 && d <= 7);
     const times = [...new Set((Array.isArray(p.times) ? p.times : []).map(String))].filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)).sort();
@@ -281,11 +281,11 @@ async function prepareContentHorizon() {
         // Persist the queue-item link before doing slow image/video rendering.
         await query("update nova_schedule_slots set item_id=$2,status='attaching_media',updated_at=now() where slot_key=$1", [slotKey, item.id]);
         let autoApproved = item.approved === true || !!state.autoApprove;
-        if (["facebook", "instagram"].includes(platform)) {
+        if (["facebook", "instagram", "tiktok"].includes(platform)) {
           let mediaAttached = false;
-          if (platform === "instagram") {
-            // Instagram autonomous slots must be Reels. Recover an already-rendered MP4
-            // after a restart, but never accept a poster/image as a finished Instagram asset.
+          if (["instagram", "tiktok"].includes(platform)) {
+            // Instagram Reels and TikTok posts must be finished native Studio films.
+            // Recover an already-rendered MP4 after a restart; never substitute a poster or slideshow.
             let existingVideo = await getVideoMedia(item.id);
             if (existingVideo) {
               await queue.update(item.id, { media: { type: "video", mimeType: existingVideo.mimeType, filename: existingVideo.filename, size: existingVideo.data.length } });
@@ -322,7 +322,7 @@ async function prepareContentHorizon() {
           }
         }
         const latestItem = await queue.get(item.id);
-        const mediaReady = platform === "instagram"
+        const mediaReady = ["instagram", "tiktok"].includes(platform)
           ? latestItem?.media?.type === "video" && !!(await getVideoMedia(item.id))
           : platform === "facebook" ? !!latestItem?.media : true;
         if (!mediaReady) {
@@ -331,18 +331,22 @@ async function prepareContentHorizon() {
           await queue.update(item.id, {
             approved: false,
             status: "pending",
-            reviewNote: "A relevant approved image or video is needed before this autonomous post can be scheduled.",
+            reviewNote: ["instagram", "tiktok"].includes(platform) ? "A finished native Studio animated video is required before this post can continue. NOVA will retry; image and slideshow fallbacks are blocked." : "A relevant approved image or video is needed before this autonomous post can be scheduled.",
           });
           await logEvent("autonomous_media_required", { itemId: item.id, platform });
         }
-        if (autoApproved && mediaReady && item.approved !== true) {
+        if (autoApproved && mediaReady && platform === "tiktok") {
+          // TikTok Direct Post requires a fresh creator/privacy review and explicit per-post consent.
+          // Prepare and approve the video autonomously, but stop before the external publish action.
+          item = await queue.update(item.id, { approved: true, status: "awaiting_tiktok_confirmation", reviewNote: "NOVA created and attached the Studio video. Review TikTok privacy options and confirm this post before it is sent." });
+        } else if (autoApproved && mediaReady && item.approved !== true) {
           item = await queue.update(item.id, { approved: true, status: "scheduled", reviewNote: null });
         }
         await query(
           "update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1",
-          [slotKey, !mediaReady ? "needs_media" : autoApproved ? "scheduled" : "awaiting_approval", item.id]
+          [slotKey, !mediaReady ? "needs_media" : autoApproved ? (platform === "tiktok" ? "awaiting_tiktok_confirmation" : "scheduled") : "awaiting_approval", item.id]
         );
-        if (autoApproved && mediaReady) await scheduleItem(item, platform, item.scheduledFor);
+        if (autoApproved && mediaReady && platform !== "tiktok") await scheduleItem(item, platform, item.scheduledFor);
         await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, nativeGraphicEngine: true });
       } catch (error) {
         await query(
@@ -358,9 +362,10 @@ async function prepareContentHorizon() {
 
 export async function scheduleItem(item, platform, scheduledAt) {
   await ensureSchema();
-  if (platform === "instagram" && (item?.media?.type !== "video" || !(await getVideoMedia(item.id)))) {
-    throw new Error("Instagram scheduling requires a finished MP4/MOV Reel attached to this queue item. Image-only items cannot be scheduled.");
+  if (["instagram", "tiktok"].includes(platform) && (item?.media?.type !== "video" || !(await getVideoMedia(item.id)))) {
+    throw new Error(`${platform} scheduling requires a finished MP4/MOV video attached to this queue item. Image-only items cannot be scheduled.`);
   }
+  if (platform === "tiktok") throw new Error("TikTok requires a fresh creator/privacy review and explicit per-post confirmation. Use Review & publish to TikTok from the prepared queue item.");
   const adapter = platforms[platform];
   if (!adapter || !adapter.enabled()) throw new Error(`${platform} is not connected and cannot be scheduled`);
   const result = await query(
@@ -397,8 +402,12 @@ export async function approveAndSchedule(itemInput) {
   const settings = await getScheduleSettings();
   const jobs = [];
   for (const platform of item.platforms || []) {
-    if (platform === "instagram" && (item?.media?.type !== "video" || !(await getVideoMedia(item.id)))) {
-      jobs.push({ platform, scheduled: false, note: "Instagram requires a finished MP4/MOV Reel. Attach a completed Studio video before scheduling; image-only items are blocked." });
+    if (["instagram", "tiktok"].includes(platform) && (item?.media?.type !== "video" || !(await getVideoMedia(item.id)))) {
+      jobs.push({ platform, scheduled: false, note: `${platform} requires a finished native Studio MP4/MOV video. Image-only items are blocked.` });
+      continue;
+    }
+    if (platform === "tiktok") {
+      jobs.push({ platform, scheduled: false, note: "NOVA prepares and attaches the Studio video automatically. TikTok requires a fresh privacy review and explicit confirmation for each post; use Review & publish to TikTok." });
       continue;
     }
     if (item.scheduleMode === "at") {
