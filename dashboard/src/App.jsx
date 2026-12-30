@@ -472,7 +472,7 @@ export default function App() {
         <div id="queue-items" className="queue-items">{queueFilter !== "all" && <p className="queue-filter-note">Showing {queueFilter === "attention" ? "content needing attention" : "published content"} · <button type="button" className="text-button" onClick={() => setQueueFilter("all")}>Show all</button></p>}{visibleQueue.map((i) => <div className="card" key={i.id}>
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
           {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
-          {(i.platforms || []).includes("tiktok") && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
+          {(i.platforms || []).includes("tiktok") && i.status !== "rendering_video" && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
           {i.reviewNote && <small className="line">{i.reviewNote}</small>}
           {(i.platforms || []).some((p) => ["instagram", "tiktok"].includes(p)) ? <>
             {i.status === "rendering_video" && <small className="line">NOVA Studio is rendering the animated video…</small>}
