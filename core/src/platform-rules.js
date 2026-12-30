@@ -65,7 +65,7 @@ export function validateTarget(target, { hasMedia = false, mediaType = null, now
     else { scheduleMode = "at"; scheduledFor = r.iso; }
   } else if (schedule.mode === "slot") {
     const cfg = scheduleSettings?.platforms?.[platform];
-    if (approve && scheduleSettings && (!cfg?.enabled || !cfg.times?.length)) {
+    if (platform !== "tiktok" && approve && scheduleSettings && (!cfg?.enabled || !cfg.times?.length)) {
       errors.push(`No recurring schedule is enabled for ${rules.label}. Pick a date and time instead, or enable its schedule first.`);
     }
   } else errors.push('The schedule must be "slot" (next recurring slot) or "at" (an exact time).');
