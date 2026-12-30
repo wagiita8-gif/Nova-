@@ -202,7 +202,7 @@ test("video uploads create video media descriptors and can be shared across plat
 
 test("TikTok Composer accepts videos only and queues them for explicit privacy confirmation", async () => {
   const { composer, queue } = setup();
-  await assert.rejects(() => composer.createPosts({ targets: [{ platform: "tiktok", caption: "A NOVA story", media: upload(), approve: true }] }), (e) => e.statusCode === 422 && /accepts video only/.test(e.details[0].errors.join()));
+  await assert.rejects(() => composer.createPosts({ targets: [{ platform: "tiktok", caption: "A NOVA story", media: upload(), approve: true }] }), (e) => e.statusCode === 422 && /accepts video media only/.test(e.details[0].errors.join()));
   const result = await composer.createPosts({ targets: [{ platform: "tiktok", caption: "A NOVA animated story", media: { videoUploadId: "video-upload-1" }, schedule: { mode: "at", localAt: "2026-12-17T18:30" }, approve: true }] });
   const item = await queue.get(result.items[0].id);
   assert.equal(item.media.type, "video");
