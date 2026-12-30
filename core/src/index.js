@@ -7,7 +7,7 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow, setPausedQuotaRetryHandler } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
@@ -105,7 +105,7 @@ app.get("/api/status", route(async (req, res) => res.json(await getState())));
 // This endpoint only prepares content; the scheduler remains solely responsible for publishing.
 app.post("/api/schedule/prepare", aiLimit, (req, res) => {
   // Return promptly; native film rendering can take several minutes.
-  prepareContentNow().catch((error) => logEvent("dashboard_content_prepare_failed", { error: error.message }).catch(() => {}));
+  prepareContentNow().then(() => retryPausedQuotaItems()).catch((error) => logEvent("dashboard_content_prepare_failed", { error: error.message }).catch(() => {}));
   res.status(202).json({ status: "started" });
 });
 app.get("/api/platforms", route(async (req, res) => {
@@ -137,7 +137,7 @@ app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.jso
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
-  if (item.status === "rendering_video") return res.status(409).json({ error: "The Studio video is being regenerated. Wait for the audio-ready render before publishing." });
+  if (item.status === "rendering_video") return res.status(409).json({ error: "NOVA Studio is still rendering this video. Wait until the MP4 is ready before publishing." });
   if (item.media?.type !== "video") return res.status(400).json({ error: "A completed video must be attached before TikTok publishing." });
   const result = await publishTikTokVideo(item, req.body || {});
   await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
@@ -267,21 +267,29 @@ async function renderAutonomousFilm(idea) {
     prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction} Use a strong first-second hook, 2 to 4 connected scenes, expressive character acting, distinct dialogue voices, meaningful visual action and a memorable ending. Do not make every scene a NOVA advertisement. Keep it under 40 seconds and family-friendly.`;
   }
 
-  let film = await directFilm(prompt);
-  if (storyEpisode && storyBible) {
-    const recurring = storyBible.characters;
-    const byName = new Map(recurring.map((c) => [c.name.toLowerCase(), c]));
-    film.cast = film.cast.map((member) => {
-      const established = byName.get(String(member.name || "").toLowerCase());
-      if (!established) throw new Error(`Studio story continuity error: "${member.name}" is not a character in "${storyBible.series.title}".`);
-      return { ...member, name: established.name, appearance: established.appearance };
-    });
-    const usedNames = new Set(film.cast.map((member) => member.name.toLowerCase()));
-    const missing = [...new Set((storyEpisode.script?.scenes || []).flatMap((scene) => scene.lines || []).map((line) => line.character).filter((name) => name !== "Narrator"))]
-      .filter((name) => !usedNames.has(name.toLowerCase()));
-    if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
+  let saved;
+  if (idea.studioFilmId) {
+    // A quota retry reuses the exact approved storyboard, cast and dialogue.
+    // Do not spend another creative-direction request just because TTS was rate-limited.
+    saved = { id: idea.studioFilmId };
+  } else {
+    const film = await directFilm(prompt);
+    if (storyEpisode && storyBible) {
+      const recurring = storyBible.characters;
+      const byName = new Map(recurring.map((c) => [c.name.toLowerCase(), c]));
+      film.cast = film.cast.map((member) => {
+        const established = byName.get(String(member.name || "").toLowerCase());
+        if (!established) throw new Error(`Studio story continuity error: "${member.name}" is not a character in "${storyBible.series.title}".`);
+        return { ...member, name: established.name, appearance: established.appearance };
+      });
+      const usedNames = new Set(film.cast.map((member) => member.name.toLowerCase()));
+      const missing = [...new Set((storyEpisode.script?.scenes || []).flatMap((scene) => scene.lines || []).map((line) => line.character).filter((name) => name !== "Narrator"))]
+        .filter((name) => !usedNames.has(name.toLowerCase()));
+      if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
+    }
+    saved = await studioFilms.save(film, "owner");
+    if (idea.id) await queue.update(idea.id, { studioFilmId: saved.id });
   }
-  const saved = await studioFilms.save(film, "owner");
   // A finished autonomous film must contain real character speech. Never turn a
   // narration/provider failure into a successful silent MP4; leave the queue item
   // retryable and explain the failure to the owner instead.
@@ -300,10 +308,23 @@ async function renderAutonomousFilm(idea) {
 }
 setAutonomousLibrary(studioLibrary, studioVideos, undefined, renderAutonomousFilm);
 
+function quotaRetryAt(message) {
+  const match = String(message || "").match(/retry in\\s+(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?/i);
+  if (match) {
+    const seconds = (Number(match[1] || 0) * 3600) + (Number(match[2] || 0) * 60) + Number(match[3] || 0);
+    if (seconds > 0) return new Date(Date.now() + Math.ceil(seconds * 1000)).toISOString();
+  }
+  return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+}
+function isProviderQuotaError(error) {
+  return /quota exceeded|free.?tier.*limit|rate.?limit|429|generate_content_free_tier_requests/i.test(String(error?.message || error));
+}
 async function createNativeQueueVideo(itemId) {
   const item = await queue.get(itemId);
   if (!item) throw new Error("Queue item not found.");
-  await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: "NOVA is producing the animated Studio video. No image or slideshow substitute will be used." });
+  await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: item.studioFilmId
+    ? "NOVA is resuming audio production from the saved Studio film. The story and animation plan will not be regenerated."
+    : "NOVA is producing the animated Studio video once. No image or slideshow substitute will be used." });
   try {
     const rendered = await renderAutonomousFilm(item);
     const videoDataUrl = String(rendered?.video || "");
@@ -329,11 +350,35 @@ async function createNativeQueueVideo(itemId) {
     }
     return updated;
   } catch (error) {
-    await queue.update(itemId, { media: null, status: "failed", approved: false, reviewNote: `Studio video could not be completed: ${String(error.message || error).slice(0, 300)}. No video is available to publish; retry video production.` });
-    await logEvent("native_studio_video_generation_failed", { itemId, error: String(error.message || error).slice(0, 500) });
+    const message = String(error.message || error);
+    if (isProviderQuotaError(error)) {
+      const retryAfter = quotaRetryAt(message);
+      await queue.update(itemId, {
+        media: null, status: "paused_quota", approved: false, retryAfter,
+        retryAttemptCount: Number(item.retryAttemptCount || 0),
+        reviewNote: `Paused safely: the narration provider quota is exhausted. NOVA saved this film and will retry audio only after ${retryAfter}. No silent video will be published.`,
+      });
+      await logEvent("native_studio_video_paused_quota", { itemId, retryAfter, studioFilmId: item.studioFilmId || null });
+    } else {
+      await queue.update(itemId, { media: null, status: "failed", approved: false, reviewNote: `Studio video could not be completed: ${message.slice(0, 300)}. The saved film remains available for a deliberate retry.` });
+      await logEvent("native_studio_video_generation_failed", { itemId, error: message.slice(0, 500) });
+    }
     throw error;
   }
 }
+async function retryPausedQuotaItems() {
+  const now = Date.now();
+  const due = (await queue.all()).filter((item) => item.status === "paused_quota" && item.retryAfter && Date.parse(item.retryAfter) <= now && item.studioFilmId);
+  for (const item of due) {
+    const claimed = await queue.update(item.id, { status: "rendering_video", retryAttemptCount: Number(item.retryAttemptCount || 0) + 1, approved: false,
+      reviewNote: "The narration cooldown has passed. NOVA is retrying audio on the saved film; it will not regenerate the story or animation plan." });
+    if (claimed?.status === "rendering_video") {
+      createNativeQueueVideo(item.id).catch((error) => logEvent("quota_retry_failed", { itemId: item.id, error: String(error.message || error).slice(0, 300) }).catch(() => {}));
+    }
+  }
+  return due.length;
+}
+setPausedQuotaRetryHandler(retryPausedQuotaItems);
 ensureFonts(); // captions use the bundled Inter font
 const studioProjects = createProjects({ narration: studioCreator.audio, userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
 const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
@@ -486,6 +531,8 @@ app.post("/api/queue/:id/render-video", aiLimit, route(async (req, res) => {
   if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (!(item.platforms || []).some((p) => ["instagram", "tiktok"].includes(p))) return res.status(400).json({ error: "Only Instagram and TikTok posts require native Studio videos." });
   if (item.status === "posted") return res.status(409).json({ error: "A published post cannot be regenerated from the queue." });
+  if (item.status === "rendering_video") return res.status(409).json({ error: "Studio production is already running for this item." });
+  if (item.status === "paused_quota" && item.retryAfter && Date.parse(item.retryAfter) > Date.now()) return res.status(429).json({ error: `Narration is paused until ${item.retryAfter}. NOVA will retry after the cooldown during its next preparation run.`, retryAfter: item.retryAfter });
   await queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: item.media?.type === "video"
     ? "Replacing the existing video with a fresh Studio render that includes character dialogue and NOVA's original soundtrack."
     : "NOVA is rendering the native Studio animation. Publishing is blocked until the MP4 is ready." });
@@ -508,6 +555,7 @@ app.post("/api/queue/:id/media", route(async (req, res) => {
 app.post("/api/queue/:id/approve", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
+  if (["rendering_video", "paused_quota"].includes(item.status)) return res.status(409).json({ error: "This Studio film is not audio-ready and cannot be approved or published." });
   await logEvent("approved", { id: item.id });
   await publish(item);
   res.json(await queue.get(item.id));

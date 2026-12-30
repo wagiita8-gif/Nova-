@@ -54,6 +54,7 @@ export function TikTokPublish({ item, call, setNotice }) {
       <h3>Review TikTok video</h3>
       <p>Account: @{creator.creator_username || creator.creator_nickname || "connected account"}</p>
       <b>{item.title}</b><p>{item.caption}</p>
+      {item.status === "paused_quota" && <p className="line" role="alert">This video may be silent because narration hit its quota. You chose to publish it anyway; review it and confirm below.</p>}
       <label>Privacy setting
         <select value={privacy} onChange={(event) => setPrivacy(event.target.value)}>
           {creator.privacy_level_options.map((option) => <option key={option} value={option}>{option.replaceAll("_", " ")}</option>)}

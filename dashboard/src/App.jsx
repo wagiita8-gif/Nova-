@@ -476,7 +476,8 @@ export default function App() {
           {i.reviewNote && <small className="line">{i.reviewNote}</small>}
           {(i.platforms || []).some((p) => ["instagram", "tiktok"].includes(p)) ? <>
             {i.status === "rendering_video" && <small className="line">NOVA Studio is rendering the animated video…</small>}
-            <button className="go line" disabled={busy || i.status === "rendering_video" || i.status === "posted"} onClick={() => renderQueueVideo(i)}>{i.media?.type === "video" ? "Regenerate video with audio" : "Create native Studio video"}</button>
+            {i.status === "paused_quota" && <small className="line">Paused for narration quota. NOVA will retry the saved film after {i.retryAfter ? new Date(i.retryAfter).toLocaleString() : "the cooldown"} during its next autonomous preparation run. No new storyboard or animation will be generated.</small>}
+            <button className="go line" disabled={busy || i.status === "rendering_video" || i.status === "paused_quota" && (!i.retryAfter || Date.parse(i.retryAfter) > Date.now()) || i.status === "posted"} onClick={() => renderQueueVideo(i)}>{i.status === "paused_quota" ? "Waiting for narration cooldown" : i.media?.type === "video" ? "Regenerate video with audio" : "Create native Studio video"}</button>
             {i.media?.type !== "video" && <label className="line">Or attach an MP4/MOV video (up to 50 MB)
               <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachVideo(i, file); e.target.value = ""; }} />
             </label>}

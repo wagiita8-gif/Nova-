@@ -216,6 +216,8 @@ async function ensureSchema() {
 export async function ensureSchedulerSchema() { await ensureSchema(); }
 
 let preparingContent = false;
+let pausedQuotaRetryHandler = null;
+export function setPausedQuotaRetryHandler(handler) { pausedQuotaRetryHandler = typeof handler === "function" ? handler : null; }
 /** Owner dashboard wake-up: prepare the content buffer only; never publishes due jobs. */
 export async function prepareContentNow() {
   if (preparingContent) return { status: "already_running" };
@@ -517,6 +519,7 @@ export async function schedulerTick() {
   try {
     await ensureSchema();
     await prepareContentNow();
+    if (pausedQuotaRetryHandler) await pausedQuotaRetryHandler();
     await publishDue();
     if (Date.now() - lastMediaPurge > 3_600_000) {
       lastMediaPurge = Date.now();
