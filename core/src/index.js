@@ -7,7 +7,7 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow, setPausedQuotaRetryHandler } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
@@ -378,6 +378,7 @@ async function retryPausedQuotaItems() {
   }
   return due.length;
 }
+setPausedQuotaRetryHandler(retryPausedQuotaItems);
 ensureFonts(); // captions use the bundled Inter font
 const studioProjects = createProjects({ narration: studioCreator.audio, userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
 const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
@@ -554,6 +555,7 @@ app.post("/api/queue/:id/media", route(async (req, res) => {
 app.post("/api/queue/:id/approve", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
+  if (["rendering_video", "paused_quota"].includes(item.status)) return res.status(409).json({ error: "This Studio film is not audio-ready and cannot be approved or published." });
   await logEvent("approved", { id: item.id });
   await publish(item);
   res.json(await queue.get(item.id));
