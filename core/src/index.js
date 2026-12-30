@@ -12,7 +12,7 @@ import { ensureConversationSchema, createConversation, addMessage, listConversat
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, initializeTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo, queryTikTokPublishStatus } from "./connectors/tiktok.js";
-import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
+import { saveMedia, getPublicInstagramMedia, getPublicVideo, getTikTokVideoUrl, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { parseReminder } from "./reminders.js";
 import { memoryCommand, memoryContext } from "./memory.js";
@@ -140,6 +140,11 @@ app.get("/api/platforms/tiktok/callback", route(async (req, res) => {
   res.redirect(303, dashboard ? dashboard.replace(/\/$/, "") + "/?tiktok=connected" : "/");
 }));
 app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.json(await queryTikTokCreatorInfo())));
+app.post("/api/platforms/tiktok/preview/:id", route(async (req, res) => {
+  const url = await getTikTokVideoUrl(req.params.id);
+  if (!url) return res.status(404).json({ error: "This queue item has no attached video." });
+  res.json({ url });
+}));
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
