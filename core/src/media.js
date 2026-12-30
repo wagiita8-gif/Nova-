@@ -115,6 +115,7 @@ export async function consumeVideoUpload(uploadId, itemId) {
   const r = await query(
     `insert into nova_video_assets(item_id,mime_type,filename,data)
      select $2,mime_type,filename,data from nova_video_uploads where upload_id=$1 and created_at > now() - interval '24 hours'
+     on conflict(item_id) do update set mime_type=excluded.mime_type,filename=excluded.filename,data=excluded.data,created_at=now()
      returning mime_type,filename,octet_length(data) as size`,
     [uploadId, itemId]
   );

@@ -280,27 +280,15 @@ async function renderAutonomousFilm(idea) {
     if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
   }
   const saved = await studioFilms.save(film, "owner");
-  let job;
-  let voiceFallback = false;
-  try {
-    job = await studioFilms.render(saved.id, "owner", { includeVoices: true });
-  } catch (voiceError) {
-    // Free-tier TTS quotas can run out independently of film direction and FFmpeg.
-    // Keep the original dialogue, captions and animated lip movement; render the MP4
-    // silently rather than abandoning the Instagram Reel.
-    if (!/narration|quota|rate limit|429|generate_content_free_tier_requests/i.test(String(voiceError.message))) throw voiceError;
-    voiceFallback = true;
-    await logEvent("autonomous_character_film_voice_fallback", {
-      itemId: idea.id || null, reason: String(voiceError.message).slice(0, 300),
-    });
-    job = await studioFilms.render(saved.id, "owner", { includeVoices: false });
-  }
+  // A finished autonomous film must contain real character speech. Never turn a
+  // narration/provider failure into a successful silent MP4; leave the queue item
+  // retryable and explain the failure to the owner instead.
+  const job = await studioFilms.render(saved.id, "owner", { includeVoices: true });
   const deadline = Date.now() + 14 * 60 * 1000;
   while (Date.now() < deadline) {
     const status = (await studioVideos.list("owner")).find((entry) => entry.id === job.id);
     if (status?.status === "ready") {
       if (storyEpisode) await studioStory.setEpisodeStatus(storyEpisode.id, "produced");
-      if (voiceFallback) await logEvent("autonomous_character_film_ready_silent", { itemId: idea.id || null, videoId: job.id });
       return await studioVideos.file(job.id, "owner");
     }
     if (status?.status === "failed") throw new Error(status.error || "Character animation render failed.");
@@ -495,8 +483,10 @@ app.post("/api/queue/:id/render-video", aiLimit, route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (!(item.platforms || []).some((p) => ["instagram", "tiktok"].includes(p))) return res.status(400).json({ error: "Only Instagram and TikTok posts require native Studio videos." });
-  if (item.media?.type === "video" && await getVideoMedia(item.id)) return res.json({ ok: true, item, note: "A video is already attached." });
-  queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: "NOVA is rendering the native Studio animation. Publishing is blocked until the MP4 is ready." });
+  if (item.status === "posted") return res.status(409).json({ error: "A published post cannot be regenerated from the queue." });
+  await queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: item.media?.type === "video"
+    ? "Replacing the existing video with a fresh Studio render that includes character dialogue and NOVA's original soundtrack."
+    : "NOVA is rendering the native Studio animation. Publishing is blocked until the MP4 is ready." });
   createNativeQueueVideo(item.id).catch((error) => logEvent("queue_video_retry_failed", { itemId: item.id, error: error.message }).catch(() => {}));
   res.status(202).json({ status: "rendering_video" });
 }));

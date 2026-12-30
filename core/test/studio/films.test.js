@@ -50,3 +50,16 @@ test("voice-enabled export refuses a film with no dialogue instead of silently e
   await assert.rejects(service.render("film-1", "owner", { includeVoices: true }), /no spoken dialogue.*export would be silent/i);
   assert.equal(created, false);
 });
+
+test("voice-enabled export never queues a film when narration generation fails", async () => {
+  const { createFilms } = await import("../../src/studio/films.js");
+  const { DEMO_FILM } = await import("../../src/studio/demo-film.js");
+  const film = structuredClone(DEMO_FILM);
+  const db = { query: async (sql) => sql.includes("select film") ? { rows: [{ film }] } : { rows: [], rowCount: 1 } };
+  let created = false;
+  const service = createFilms({ db, videos: { assertReady: async () => {}, createJob: async () => { created = true; } },
+    rasterize: async () => Buffer.alloc(0), narrate: async () => { throw new Error("Narration failed: quota exceeded (429)"); },
+    audio: async () => ({ rate: 24000, pcm: Buffer.alloc(48000) }) });
+  await assert.rejects(service.render("film-1", "owner", { includeVoices: true }), /Narration failed.*quota exceeded/);
+  assert.equal(created, false);
+});
