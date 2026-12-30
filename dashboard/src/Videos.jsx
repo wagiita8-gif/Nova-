@@ -7,6 +7,16 @@ export function Videos({ call, setNotice, member }) {
   const [open, setOpen] = useState({});
   const [title, setTitle] = useState("");
   const fail = (e) => setNotice(e.message);
+  const formatCreatedAt = (value) => {
+    if (!value) return "Creation time unavailable";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "Creation time unavailable";
+    return new Intl.DateTimeFormat("en-KE", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Africa/Nairobi"
+    }).format(date) + " EAT";
+  };
   const refresh = () => call("/api/studio/videos").then(setVideos).catch(fail);
   useEffect(() => { if (!member) call("/api/studio/assets?status=approved").then(setImages).catch(fail); refresh(); }, []);
   const rendering = videos.some((v) => v.status === "rendering");
@@ -35,7 +45,7 @@ export function Videos({ call, setNotice, member }) {
       </div>
       {videos.length ? <div className="video-library-grid">
         {videos.map((v) => <article className="card video-library-card" key={v.id}>
-          <div className="video-card-heading"><div><b>{v.title || "Untitled video"}</b><small>{v.seconds ? `${v.seconds}s · ` : ""}{v.status}</small></div><span className={`video-status status-${v.status}`}>{v.status}</span></div>
+          <div className="video-card-heading"><div><b>{v.title || "Untitled video"}</b><small>{v.seconds ? `${v.seconds}s · ` : ""}{v.status}</small><small className="video-created-at">Created {formatCreatedAt(v.created_at || v.createdAt)}</small></div><span className={`video-status status-${v.status}`}>{v.status}</span></div>
           {v.status === "rendering" && <progress max="100" value={v.progress || 0}>{v.progress || 0}%</progress>}
           {v.error && <p className="video-error">{v.error}</p>}
           {open[v.id] ? <div className="video-library-player">
