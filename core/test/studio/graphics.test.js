@@ -15,7 +15,7 @@ test("appearance validation fills defaults and rejects unknown values (never gue
   const a = validateAppearance({ kind: "fruit", fruit: "mango" });
   assert.equal(a.body, "#fb8c00"); assert.equal(a.accessory, "none");
   assert.equal(validateAppearance({}).fruit, "apple");
-  assert.throws(() => validateAppearance({ kind: "robot" }), /kind must be/);
+  assert.equal(validateAppearance({ kind: "robot" }).kind, "robot");
   assert.throws(() => validateAppearance({ kind: "fruit", fruit: "durian" }), /Fruit must be/);
   assert.throws(() => validateAppearance({ accessory: "jetpack" }), /Accessory/);
   assert.throws(() => validateAppearance({ kind: "person", hair: "mohawk" }), /Hair/);
@@ -29,7 +29,7 @@ test("a character description for AI prompts reflects the appearance", () => {
 });
 
 test("every fruit, person and silhouette renders every expression to a valid image", async () => {
-  const looks = [...FRUITS.map((fruit) => ({ kind: "fruit", fruit })), { kind: "person", hair: "long" }, { kind: "person", hair: "curly" }, { kind: "person", hair: "bald" }, { kind: "silhouette" }];
+  const looks = [...FRUITS.map((fruit) => ({ kind: "fruit", fruit })), { kind: "person", hair: "long" }, { kind: "person", hair: "curly" }, { kind: "person", hair: "bald" }, { kind: "robot" }, { kind: "silhouette" }];
   for (const look of looks) for (const ex of EXPRESSIONS) {
     const [w, h] = await dims(await png(characterSvg(look, { expression: ex })));
     assert.deepEqual([w, h], [400, 500], `${look.fruit || look.kind}/${ex}`);
