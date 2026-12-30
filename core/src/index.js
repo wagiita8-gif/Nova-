@@ -143,6 +143,10 @@ app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
   res.status(result.uncertain ? 202 : 200).json(result);
 }));
+app.post("/api/platforms/tiktok/publish-status", route(async (req, res) => {
+  const result = await queryTikTokPublishStatus(req.body?.publishId);
+  res.json(result);
+}));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
 app.post("/api/resume", route(async (req, res) => { await logEvent("resumed"); res.json(await setState({ paused: false })); }));
 app.post("/api/auto-approve", route(async (req, res) => {
