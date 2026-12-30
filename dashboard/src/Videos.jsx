@@ -12,26 +12,38 @@ export function Videos({ call, setNotice, member }) {
   const rendering = videos.some((v) => v.status === "rendering");
   useEffect(() => { if (!rendering) return; const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [rendering]);
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(0, 8)));
-  const make = () => call("/api/studio/videos", "POST", { assetIds: picked, title }).then(() => { setPicked([]); refresh(); }).catch(fail);
+  const make = () => call("/api/studio/videos", "POST", { assetIds: picked, title }).then(() => { setPicked([]); setTitle(""); refresh(); }).catch(fail);
   const watch = (id) => call(`/api/studio/videos/${id}`).then((r) => setOpen((o) => ({ ...o, [id]: r.video }))).catch(fail);
   return (
     <div className="video-library">
-      {!member && <>
-      <p>Tap approved images in the order you want (up to 8, 3 seconds each). NOVA adds its own music.</p>
-      <div className="row">{images.map((a) => <button key={a.id} className={picked.includes(a.id) ? "on" : ""} onClick={() => toggle(a.id)}>
-        <img src={a.thumb} alt={a.title || "image"} width="80" /><br />{picked.includes(a.id) ? picked.indexOf(a.id) + 1 : ""}</button>)}</div>
-      <input placeholder="Video title" value={title} onChange={(e) => setTitle(e.target.value)} />
-      <button disabled={!picked.length || rendering} onClick={make}>{rendering ? "Rendering…" : "Make video"}</button>
-      </>}
-      {videos.map((v) => <div className="card video-library-card" key={v.id}>
-        <div className="video-library-meta"><b>{v.title}</b><small>{v.status} · {v.seconds}s {v.error || ""}</small></div>
-        {v.status === "rendering" && <progress max="100" value={v.progress || 0}>{v.progress || 0}%</progress>}
-        {v.status === "ready" && !open[v.id] && <button onClick={() => watch(v.id)}>Watch</button>}
-        {open[v.id] && <div className="video-library-player">
-          <video className="studio-video-player" src={open[v.id]} controls playsInline preload="metadata" />
-          <a href={open[v.id]} download="nova-video.mp4">Download video</a>
-        </div>}
-      </div>)}
+      {!member && <section className="video-create-panel">
+        <div className="video-library-heading">
+          <div><span className="eyebrow">STUDIO / VIDEO BUILDER</span><h3>Create a video</h3><p>Choose up to eight approved images in sequence. NOVA assembles the selected assets into a video.</p></div>
+          <span className="video-count">{picked.length} / 8 selected</span>
+        </div>
+        {images.length > 0 ? <div className="video-asset-picker">
+          {images.map((a) => <button type="button" key={a.id} className={picked.includes(a.id) ? "video-asset-choice selected" : "video-asset-choice"} onClick={() => toggle(a.id)} aria-pressed={picked.includes(a.id)}>
+            <img src={a.thumb} alt={a.title || "Approved image"} loading="lazy" />
+            <span>{picked.includes(a.id) ? `Sequence ${picked.indexOf(a.id) + 1}` : (a.title || "Select image")}</span>
+          </button>)}
+        </div> : <p className="video-empty">No approved images available for this builder.</p>}
+        <div className="video-create-actions"><input placeholder="Video title" value={title} onChange={(e) => setTitle(e.target.value)} /><button className="go" disabled={!picked.length || rendering} onClick={make}>{rendering ? "Rendering…" : "Create video"}</button></div>
+      </section>}
+      <div className="video-library-heading video-library-list-heading">
+        <div><span className="eyebrow">YOUR STUDIO</span><h3>Video library</h3><p>Rendered videos and their current status.</p></div>
+        <span className="video-count">{videos.length} {videos.length === 1 ? "video" : "videos"}</span>
+      </div>
+      {videos.length ? <div className="video-library-grid">
+        {videos.map((v) => <article className="card video-library-card" key={v.id}>
+          <div className="video-card-heading"><div><b>{v.title || "Untitled video"}</b><small>{v.seconds ? `${v.seconds}s · ` : ""}{v.status}</small></div><span className={`video-status status-${v.status}`}>{v.status}</span></div>
+          {v.status === "rendering" && <progress max="100" value={v.progress || 0}>{v.progress || 0}%</progress>}
+          {v.error && <p className="video-error">{v.error}</p>}
+          {open[v.id] ? <div className="video-library-player">
+            <video className="studio-video-player" src={open[v.id]} controls playsInline preload="metadata" />
+            <div className="video-card-actions"><a href={open[v.id]} download="nova-video.mp4">Download video</a><button type="button" onClick={() => setOpen((o) => { const next = { ...o }; delete next[v.id]; return next; })}>Close player</button></div>
+          </div> : v.status === "ready" ? <button type="button" className="video-watch-button" onClick={() => watch(v.id)}>Watch video</button> : <span className="video-pending-note">{v.status === "rendering" ? "NOVA is rendering this video…" : "This video is not ready to play yet."}</span>}
+        </article>)}
+      </div> : <p className="video-empty">No videos in the library yet.</p>}
     </div>
   );
 }
