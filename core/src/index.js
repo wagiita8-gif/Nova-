@@ -483,8 +483,10 @@ app.post("/api/queue/:id/render-video", aiLimit, route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (!(item.platforms || []).some((p) => ["instagram", "tiktok"].includes(p))) return res.status(400).json({ error: "Only Instagram and TikTok posts require native Studio videos." });
-  if (item.media?.type === "video" && await getVideoMedia(item.id)) return res.json({ ok: true, item, note: "A video is already attached." });
-  queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: "NOVA is rendering the native Studio animation. Publishing is blocked until the MP4 is ready." });
+  if (item.status === "posted") return res.status(409).json({ error: "A published post cannot be regenerated from the queue." });
+  await queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: item.media?.type === "video"
+    ? "Replacing the existing video with a fresh Studio render that includes character dialogue and NOVA's original soundtrack."
+    : "NOVA is rendering the native Studio animation. Publishing is blocked until the MP4 is ready." });
   createNativeQueueVideo(item.id).catch((error) => logEvent("queue_video_retry_failed", { itemId: item.id, error: error.message }).catch(() => {}));
   res.status(202).json({ status: "rendering_video" });
 }));
