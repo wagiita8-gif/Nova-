@@ -68,6 +68,7 @@ app.use(createAuthGate({ member: accounts.member, memberRoutes: MEMBER_ROUTES })
 app.use("/api/composer/posts", express.json({ limit: "30mb" }));
 app.use("/api/composer/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use("/api/member/queue/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
+app.use("/api/queue/:id/video-upload", express.raw({ type: ["video/mp4", "video/quicktime"], limit: "50mb" }));
 app.use(express.json({ limit: "12mb", verify: (req, res, buf) => { req.rawBody = Buffer.from(buf); } }));
 
 const route = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => {
@@ -150,17 +151,19 @@ app.post("/api/auto-approve", route(async (req, res) => {
 app.post("/api/ideas/generate", aiLimit, route(async (req, res) => {
   const idea = await generateIdea(req.body.topic, await buildIdeaContext());
   const selected = Array.isArray(req.body.platforms) ? req.body.platforms.filter((p) => platforms[p]?.enabled()) : Object.keys(platforms).filter((p) => platforms[p].enabled());
-  const item = await queue.add({ ...idea, platforms: selected });
-  await logEvent("idea_generated", { id: item.id, title: item.title });
-  const autoApprove = (await getState()).autoApprove;
-  const needsInstagramImage = selected.includes("instagram");
-  if (autoApprove && !needsInstagramImage) {
-    await queue.update(item.id, { approved: true });
-    await approveAndSchedule(item);
-  } else if (autoApprove && needsInstagramImage) {
-    await logEvent("instagram_image_required_before_auto_approval", { itemId: item.id });
+  const needsNativeVideo = selected.some((p) => ["instagram", "tiktok"].includes(p));
+  const item = await queue.add({
+    ...idea, platforms: selected,
+    ...(needsNativeVideo ? { status: "rendering_video", approved: false, reviewNote: "NOVA is creating the native Studio animation. This post will not be publishable until its MP4 is ready." } : {}),
+  });
+  await logEvent("idea_generated", { id: item.id, title: item.title, needsNativeVideo });
+  if (needsNativeVideo) {
+    createNativeQueueVideo(item.id).catch((error) => logEvent("quick_create_video_failed", { itemId: item.id, error: error.message }).catch(() => {}));
+  } else {
+    const autoApprove = (await getState()).autoApprove;
+    if (autoApprove) { await queue.update(item.id, { approved: true }); await approveAndSchedule(item); }
   }
-  res.json(await queue.get(item.id));
+  res.status(needsNativeVideo ? 202 : 201).json(await queue.get(item.id));
 }));
 const studioDb = { query: dbQuery };
 const studioLibrary = createLibrary({ db: studioDb, saveMedia: saveMediaForStudio });
@@ -306,6 +309,40 @@ async function renderAutonomousFilm(idea) {
   throw new Error("Character animation render exceeded its 14-minute worker window.");
 }
 setAutonomousLibrary(studioLibrary, studioVideos, undefined, renderAutonomousFilm);
+
+async function createNativeQueueVideo(itemId) {
+  const item = await queue.get(itemId);
+  if (!item) throw new Error("Queue item not found.");
+  await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: "NOVA is producing the animated Studio video. No image or slideshow substitute will be used." });
+  try {
+    const rendered = await renderAutonomousFilm(item);
+    const match = String(rendered?.video || "").match(/^data:video\\/mp4;base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) throw new Error("Studio did not return a valid MP4 video.");
+    const data = Buffer.from(match[1], "base64");
+    if (!data.length) throw new Error("Studio returned an empty MP4.");
+    const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(item.title || "nova-story").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
+    const stored = await consumeVideoUpload(upload.uploadId, itemId);
+    let updated = await queue.update(itemId, {
+      media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size },
+      status: "pending", approved: false, reviewNote: "Native Studio animation is ready. Review the finished video before approving or confirming publication.",
+    });
+    await logEvent("native_studio_video_attached_to_queue", { itemId, bytes: stored.size, filename: stored.filename });
+    const autoApprove = (await getState()).autoApprove;
+    if (autoApprove) {
+      if ((updated.platforms || []).includes("tiktok")) {
+        updated = await queue.update(itemId, { approved: true, status: "awaiting_tiktok_confirmation", reviewNote: "NOVA created and attached the Studio video. Review TikTok privacy options and confirm this post before it is sent." });
+      } else {
+        await approveAndSchedule({ ...updated, approved: true });
+        updated = await queue.get(itemId);
+      }
+    }
+    return updated;
+  } catch (error) {
+    await queue.update(itemId, { status: "pending", approved: false, reviewNote: `Studio video could not be completed: ${String(error.message || error).slice(0, 300)}. Retry video production; image-only publishing is blocked.` });
+    await logEvent("native_studio_video_generation_failed", { itemId, error: String(error.message || error).slice(0, 500) });
+    throw error;
+  }
+}
 ensureFonts(); // captions use the bundled Inter font
 const studioProjects = createProjects({ narration: studioCreator.audio, userImages: studioUserImages, db: studioDb, library: studioLibrary, videos: studioVideos, rasterize: (svg) => sharp(Buffer.from(svg)).png().toBuffer() });
 const loginLimit = createRateLimiter({ windowMs: 15 * 60_000, max: 20 });
@@ -436,6 +473,32 @@ app.post("/api/composer/posts", composerRoute(async (req, res) => res.status(201
 app.patch("/api/queue/:id", composerRoute(async (req, res) => res.json(await composer.editItem(req.params.id, req.body || {}))));
 app.delete("/api/queue/:id/media", composerRoute(async (req, res) => res.json(await composer.removeMedia(req.params.id))));
 app.get("/api/queue", route(async (req, res) => res.json(await queue.all())));
+app.post("/api/queue/:id/video-upload", syncLimit, route(async (req, res) => {
+  const item = await queue.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
+  if (!(item.platforms || []).some((p) => ["instagram", "tiktok"].includes(p))) return res.status(400).json({ error: "This video upload route is reserved for Instagram and TikTok queue items." });
+  if (!Buffer.isBuffer(req.body)) return res.status(415).json({ error: "Upload an MP4 or MOV video file directly." });
+  const filenameHeader = String(req.get("x-file-name") || "nova-video.mp4");
+  let filename = "nova-video.mp4";
+  try { filename = decodeURIComponent(filenameHeader).slice(0, 180) || filename; } catch { /* safe default */ }
+  const upload = await saveVideoUpload({ mimeType: req.get("content-type"), filename, data: req.body });
+  const stored = await consumeVideoUpload(upload.uploadId, item.id);
+  const updated = await queue.update(item.id, {
+    media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size },
+    status: "pending", reviewNote: "Video attached. Review the post before continuing.",
+  });
+  await logEvent("queue_video_attached", { itemId: item.id, mimeType: stored.mimeType, bytes: stored.size });
+  res.json({ ok: true, item: updated, media: updated.media });
+}));
+app.post("/api/queue/:id/render-video", aiLimit, route(async (req, res) => {
+  const item = await queue.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
+  if (!(item.platforms || []).some((p) => ["instagram", "tiktok"].includes(p))) return res.status(400).json({ error: "Only Instagram and TikTok posts require native Studio videos." });
+  if (item.media?.type === "video" && await getVideoMedia(item.id)) return res.json({ ok: true, item, note: "A video is already attached." });
+  queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: "NOVA is rendering the native Studio animation. Publishing is blocked until the MP4 is ready." });
+  createNativeQueueVideo(item.id).catch((error) => logEvent("queue_video_retry_failed", { itemId: item.id, error: error.message }).catch(() => {}));
+  res.status(202).json({ status: "rendering_video" });
+}));
 app.post("/api/queue/:id/media", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
