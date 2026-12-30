@@ -316,9 +316,10 @@ async function createNativeQueueVideo(itemId) {
   await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: "NOVA is producing the animated Studio video. No image or slideshow substitute will be used." });
   try {
     const rendered = await renderAutonomousFilm(item);
-    const match = String(rendered?.video || "").match(/^data:video\\/mp4;base64,([A-Za-z0-9+/=]+)$/);
-    if (!match) throw new Error("Studio did not return a valid MP4 video.");
-    const data = Buffer.from(match[1], "base64");
+    const videoDataUrl = String(rendered?.video || "");
+    const comma = videoDataUrl.indexOf(",");
+    if (!videoDataUrl.startsWith("data:video/mp4;base64,") || comma < 0) throw new Error("Studio did not return a valid MP4 video.");
+    const data = Buffer.from(videoDataUrl.slice(comma + 1), "base64");
     if (!data.length) throw new Error("Studio returned an empty MP4.");
     const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(item.title || "nova-story").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
     const stored = await consumeVideoUpload(upload.uploadId, itemId);
