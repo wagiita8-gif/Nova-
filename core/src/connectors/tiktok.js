@@ -3,16 +3,20 @@ import { load, save } from "../store.js";
 import { getVideoMedia } from "../media.js";
 
 const API = "https://open.tiktokapis.com";
-const STATE_KEY = "tiktok_oauth_state";
-const CONNECTION_KEY = "tiktok_connection";
+const environment = () => process.env.TIKTOK_ENVIRONMENT === "sandbox" ? "sandbox" : "production";
+const stateKey = () => environment() === "sandbox" ? "tiktok_sandbox_oauth_state" : "tiktok_oauth_state";
+const connectionKey = () => environment() === "sandbox" ? "tiktok_sandbox_connection" : "tiktok_connection";
 let connectedCache = false;
 
 export function isTikTokConnected() { return connectedCache; }
 export async function initializeTikTokConnection() { return getTikTokConnection(); }
 
 function required(name) {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is not configured on the NOVA backend.`);
+  const envName = environment() === "sandbox" && name.startsWith("TIKTOK_CLIENT_")
+    ? name.replace("TIKTOK_CLIENT_", "TIKTOK_SANDBOX_CLIENT_")
+    : name;
+  const value = process.env[envName];
+  if (!value) throw new Error(`${envName} is not configured on the NOVA backend.`);
   return value;
 }
 
@@ -40,7 +44,9 @@ function unseal(value) {
 }
 
 function redirectUri() {
-  const value = required("TIKTOK_REDIRECT_URI");
+  const value = environment() === "sandbox"
+    ? (process.env.TIKTOK_SANDBOX_REDIRECT_URI || required("TIKTOK_REDIRECT_URI"))
+    : required("TIKTOK_REDIRECT_URI");
   const parsed = new URL(value);
   if (parsed.protocol !== "https:") throw new Error("TIKTOK_REDIRECT_URI must be an HTTPS URL.");
   return parsed.toString();
@@ -91,7 +97,7 @@ async function saveTokens(tokens, profile = {}) {
     displayName: profile.display_name || profile.displayName || null,
     avatarUrl: profile.avatar_url || profile.avatarUrl || null
   };
-  await save(CONNECTION_KEY, { encrypted: seal(payload), connectedAt: now });
+  await save(connectionKey(), { encrypted: seal(payload), connectedAt: now });
   connectedCache = true;
   return publicConnection(payload);
 }
@@ -103,13 +109,14 @@ function publicConnection(payload) {
     displayName: payload.displayName,
     avatarUrl: payload.avatarUrl,
     scopes: String(payload.scope || "").split(",").filter(Boolean),
+    environment: environment(),
     accessExpiresAt: payload.accessExpiresAt,
     refreshExpiresAt: payload.refreshExpiresAt
   };
 }
 
 async function readConnection() {
-  const stored = await load(CONNECTION_KEY, null);
+  const stored = await load(connectionKey(), null);
   if (!stored?.encrypted) return null;
   return { stored, tokens: unseal(stored.encrypted) };
 }
@@ -118,7 +125,7 @@ export async function beginTikTokOAuth() {
   const clientKey = required("TIKTOK_CLIENT_KEY");
   const redirect = redirectUri();
   const state = randomBytes(32).toString("hex");
-  await save(STATE_KEY, { state, expiresAt: Date.now() + 10 * 60 * 1000 });
+  await save(stateKey(), { state, expiresAt: Date.now() + 10 * 60 * 1000 });
   const url = new URL("https://www.tiktok.com/v2/auth/authorize/");
   url.search = new URLSearchParams({
     client_key: clientKey,
@@ -131,8 +138,8 @@ export async function beginTikTokOAuth() {
 }
 
 export async function completeTikTokOAuth({ code, state }) {
-  const saved = await load(STATE_KEY, null);
-  await save(STATE_KEY, null);
+  const saved = await load(stateKey(), null);
+  await save(stateKey(), null);
   if (!saved?.state || !state || saved.expiresAt < Date.now() || saved.state !== state) {
     throw new Error("TikTok authorization state is invalid or expired. Start the connection again.");
   }
@@ -174,7 +181,7 @@ export async function getTikTokAccessToken() {
     accessExpiresAt: Date.now() + Number(refreshed.expires_in || 0) * 1000,
     refreshExpiresAt: Date.now() + Number(refreshed.refresh_expires_in || 0) * 1000
   };
-  await save(CONNECTION_KEY, { ...connection.stored, encrypted: seal(updated) });
+  await save(connectionKey(), { ...connection.stored, encrypted: seal(updated) });
   return updated.accessToken;
 }
 
@@ -192,6 +199,9 @@ export async function publishTikTokVideo(item, options = {}) {
   const token = await getTikTokAccessToken();
   const creator = await apiJson("/v2/post/publish/creator_info/query/", token, {});
   const privacy = String(options.privacyLevel || "");
+  if (environment() === "sandbox" && privacy !== "SELF_ONLY") {
+    throw Object.assign(new Error("TikTok Sandbox only supports private test posts. Choose SELF_ONLY; public posting is unavailable in Sandbox."), { statusCode: 400 });
+  }
   if (!Array.isArray(creator.privacy_level_options) || !creator.privacy_level_options.includes(privacy)) {
     throw Object.assign(new Error("Choose a privacy level currently allowed by the connected TikTok account."), { statusCode: 400 });
   }
