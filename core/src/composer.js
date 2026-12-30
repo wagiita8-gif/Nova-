@@ -81,7 +81,16 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
         else mediaPlan = { kind: "copy", from: m.sameAs };
       } else if (m) errors.push("Unrecognised media. Use an image/video upload, library image or \"same media as\" another platform.");
 
-      const mediaType = mediaPlan?.kind === "video-upload" || (mediaPlan?.kind === "copy" && (targets[mediaPlan.from]?.media?.videoUploadId || targets[mediaPlan.from]?.media?.sameAs !== undefined && prepared.find((p) => p.index === mediaPlan.from)?.mediaType === "video")) ? "video" : mediaPlan ? "image" : null;
+      const resolveTargetMediaType = (candidate, seen = new Set()) => {
+        if (!candidate || seen.has(candidate)) return null;
+        seen.add(candidate);
+        const candidateMedia = candidate.media;
+        if (candidateMedia?.videoUploadId) return "video";
+        if (candidateMedia?.upload || candidateMedia?.assetId !== undefined) return "image";
+        if (candidateMedia?.sameAs !== undefined && Number.isInteger(candidateMedia.sameAs)) return resolveTargetMediaType(targets[candidateMedia.sameAs], seen);
+        return null;
+      };
+      const mediaType = mediaPlan ? resolveTargetMediaType(target) : null;
       const v = validateTarget(target, { hasMedia: !!mediaPlan, mediaType, now: now(), scheduleSettings: settings, timezone: settings.timezone });
       errors.push(...v.errors);
       if (errors.length) details.push({ index, platform, errors });
