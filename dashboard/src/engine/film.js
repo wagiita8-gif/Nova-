@@ -5,7 +5,7 @@ import { rigGroup, REST_ARM, THIGH, SHIN } from "./rig.js";
 
 export const FILM_VERSION = 1;
 export const WIDTH = 960, HEIGHT = 540, GROUND = 470, SIZE = 0.6;
-export const SETS = ["park"];
+export const SETS = ["park", "school", "street", "home", "hospital", "office", "workshop"];
 export const EVENT_TYPES = ["enter", "walk", "exit", "look", "gesture", "expression", "say"];
 export const VOICE_NAMES = ["Achernar", "Achird", "Algenib", "Algieba", "Alnilam", "Aoede", "Autonoe", "Callirrhoe", "Charon", "Despina", "Enceladus", "Erinome", "Fenrir", "Gacrux", "Iapetus", "Kore", "Laomedeia", "Leda", "Orus", "Puck", "Pulcherrima", "Rasalgethi", "Sadachbia", "Sadaltager", "Schedar", "Sulafat", "Umbriel", "Vindemiatrix", "Zephyr", "Zubenelgenubi"];
 // [leftShoulder, leftElbow], [rightShoulder, rightElbow], lean, hop. "point" uses the arm on the target's side.
@@ -49,7 +49,7 @@ export function validateFilm(film) {
     if (c.voice && !VOICE_NAMES.includes(c.voice)) throw bad(`Voice must be one of: ${VOICE_NAMES.join(", ")}.`);
     if (c.voice && assignedVoices.has(c.voice)) throw bad(`Each character needs a different voice. ${c.voice} is already assigned.`);
     if (c.voice) assignedVoices.add(c.voice);
-    if (!["fruit", "person"].includes(validateAppearance(c.appearance).kind)) throw bad("Only fruit and person characters can be animated so far.");
+    if (!["fruit", "person", "robot"].includes(validateAppearance(c.appearance).kind)) throw bad("Only fruit, person and robot characters can be animated so far.");
   }
   if (!ids.size || !film.scenes?.length) throw bad("A film needs a cast and at least one scene.");
   for (const scene of film.scenes) {
@@ -166,6 +166,24 @@ function park() {
     `<rect x="-600" y="${GROUND - 55}" width="2200" height="400" fill="#6db65b"/><rect x="-600" y="${GROUND - 14}" width="2200" height="56" fill="#e8cf9b"/>`;
 }
 
+
+function cityBuildings(color = "#c8d4e3") {
+  return Array.from({ length: 8 }, (_, i) => { const x = -420 + i * 250, h = 130 + (i % 3) * 55; return `<g><rect x="${x}" y="${GROUND - h - 70}" width="190" height="${h}" rx="8" fill="${color}" stroke="#526174" stroke-width="4"/>${Array.from({length:3},(_,j)=>`<rect x="${x+22+j*52}" y="${GROUND-h-45}" width="28" height="34" rx="3" fill="#9ed8ef"/>`).join("")}</g>`; }).join("");
+}
+function schoolBus(x, y, scale = 1) {
+  return `<g transform="translate(${x} ${y}) scale(${scale})"><rect x="0" y="0" width="230" height="86" rx="14" fill="#f5c842" stroke="#292929" stroke-width="5"/><rect x="15" y="12" width="195" height="32" rx="5" fill="#9bd5e8" stroke="#292929" stroke-width="4"/><path d="M76 12V44 M140 12V44" stroke="#292929" stroke-width="4"/><rect x="16" y="54" width="196" height="12" fill="#272727"/><circle cx="48" cy="86" r="19" fill="#20242b" stroke="#aaa" stroke-width="6"/><circle cx="185" cy="86" r="19" fill="#20242b" stroke="#aaa" stroke-width="6"/><text x="115" y="78" text-anchor="middle" font-size="12" font-weight="900" fill="#222">SCHOOL BUS</text></g>`;
+}
+function renderSet(name, time = 0) {
+  const ground = `<rect x="-600" y="${GROUND-14}" width="2200" height="400" fill="#777f89"/>`;
+  if (name === "park") return park();
+  if (name === "school") return `<rect x="-600" y="-200" width="2200" height="900" fill="#b9def5"/><rect x="-220" y="150" width="650" height="320" rx="12" fill="#e9b96e" stroke="#74502c" stroke-width="8"/><path d="M-250 160 L105 -15 L470 160Z" fill="#a83f38" stroke="#71352f" stroke-width="8"/><rect x="60" y="310" width="100" height="160" fill="#76523b"/>${Array.from({length:6},(_,i)=>`<rect x="${-170+i*95}" y="220" width="55" height="60" fill="#9bd9f0" stroke="#74502c" stroke-width="5"/>`).join("")}<rect x="-600" y="470" width="2200" height="300" fill="#75a85b"/>${schoolBus(-420 + ((time*24)%1500), 385, .9)}`;
+  if (name === "street") return `<rect x="-600" y="-200" width="2200" height="900" fill="#a9d5ef"/>${cityBuildings()}<rect x="-600" y="390" width="2200" height="310" fill="#50545c"/><path d="M-600 535 H1600" stroke="#f8e6a0" stroke-width="8" stroke-dasharray="55 42"/>${schoolBus(-300 + ((time*32)%1450), 420, .85)}`;
+  if (name === "home") return `<rect x="-600" y="-200" width="2200" height="900" fill="#e8d9c3"/><rect x="-250" y="75" width="1450" height="395" fill="#f4e8d4" stroke="#9b7956" stroke-width="8"/><path d="M-290 80 L470 -130 L1230 80Z" fill="#a44d3e"/><rect x="100" y="240" width="230" height="230" fill="#8b5e42"/><rect x="480" y="150" width="180" height="135" fill="#a6d7ed" stroke="#9b7956" stroke-width="9"/><rect x="-600" y="470" width="2200" height="300" fill="#9aaf77"/>`;
+  if (name === "hospital") return `<rect x="-600" y="-200" width="2200" height="900" fill="#cde7f1"/><rect x="-250" y="60" width="1450" height="410" fill="#f4f7f8" stroke="#8ba8b5" stroke-width="8"/><rect x="365" y="10" width="180" height="160" fill="#e8f2f5" stroke="#8ba8b5" stroke-width="6"/><path d="M455 35 V145 M405 90 H505" stroke="#d94b4b" stroke-width="24"/>${cityBuildings("#dce8ed")}<rect x="-600" y="470" width="2200" height="300" fill="#8da77d"/>`;
+  if (name === "office") return `<rect x="-600" y="-200" width="2200" height="900" fill="#dce7ee"/><rect x="-600" y="420" width="2200" height="350" fill="#9b9b9b"/><rect x="-180" y="80" width="1300" height="390" fill="#d9e0e4" stroke="#62717d" stroke-width="8"/>${Array.from({length:5},(_,i)=>`<rect x="${-120+i*230}" y="140" width="170" height="175" fill="#9bd5e8" stroke="#62717d" stroke-width="6"/>`).join("")}`;
+  return `<rect x="-600" y="-200" width="2200" height="900" fill="#172334"/><rect x="-600" y="440" width="2200" height="330" fill="#39495a"/><rect x="-260" y="80" width="1450" height="360" rx="18" fill="#26394c" stroke="#6b879b" stroke-width="8"/><g fill="#55d6c2"><circle cx="80" cy="200" r="34"/><rect x="350" y="160" width="210" height="110" rx="10"/><rect x="700" y="160" width="210" height="110" rx="10"/></g>`;
+}
+
 function voiceLevelAt(audioClips, who, time) {
   const clip = audioClips.find((item) => item.who === who && time >= item.at && time < item.at + item.envelope.length / 30);
   if (!clip) return null;
@@ -200,5 +218,5 @@ export function frame(film, time, { audioClips = [] } = {}) {
     const y0 = HEIGHT - 24 - n * (rows.length * 25 + 10);
     return `<g><rect x="${WIDTH / 2 - 390}" y="${y0 - rows.length * 24}" width="780" height="${rows.length * 25 + 14}" rx="12" fill="#080d18" opacity=".78"/>${rows.map((text, i) => `<text x="${WIDTH / 2}" y="${y0 - (rows.length - i - 1) * 25}" text-anchor="middle" font-size="19" font-weight="600" font-family="sans-serif" fill="#fff">${esc(text)}</text>`).join("")}</g>`;
   }).join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"><g transform="translate(${WIDTH / 2} ${HEIGHT / 2}) scale(${cam.zoom}) translate(${-cam.x} ${-cam.y})">${park()}${people}</g>${captions}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}"><g transform="translate(${WIDTH / 2} ${HEIGHT / 2}) scale(${cam.zoom}) translate(${-cam.x} ${-cam.y})">${renderSet(scene.shots[j].set, globalTime)}${people}</g>${captions}</svg>`;
 }
