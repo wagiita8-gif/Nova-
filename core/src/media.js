@@ -39,6 +39,23 @@ export async function getInstagramVideoUrl(itemId) {
   return publicBase.toString();
 }
 
+// TikTok pulls NOVA Studio videos from server-side storage. Keep the signed URL
+// valid long enough for TikTok's asynchronous download to finish.
+export async function getTikTokVideoUrl(itemId) {
+  const media = await getVideoMedia(itemId);
+  if (!media) return null;
+  const base = process.env.NOVA_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL;
+  if (!base) throw new Error("Set NOVA_PUBLIC_URL to the public HTTPS URL of the NOVA backend so TikTok can fetch post videos.");
+  let publicBase;
+  try { publicBase = new URL(base); } catch { throw new Error("NOVA_PUBLIC_URL must be a valid HTTPS URL for the NOVA backend."); }
+  if (publicBase.protocol !== "https:") throw new Error("TikTok media delivery requires NOVA_PUBLIC_URL to use HTTPS.");
+  const expires = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
+  const signature = signPublicMediaUrl(itemId, expires);
+  publicBase.pathname = `${publicBase.pathname.replace(/\/$/, "")}/media/public-video/${encodeURIComponent(itemId)}`;
+  publicBase.search = new URLSearchParams({ expires: String(expires), signature }).toString();
+  return publicBase.toString();
+}
+
 export async function getPublicInstagramMedia(itemId) {
   const media = await getMedia(itemId);
   if (!media) return null;
