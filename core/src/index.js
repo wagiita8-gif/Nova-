@@ -137,6 +137,8 @@ app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.jso
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
+  if (item.status === "rendering_video") return res.status(409).json({ error: "The Studio video is being regenerated. Wait for the audio-ready render before publishing." });
+  if (item.media?.type !== "video") return res.status(400).json({ error: "A completed video must be attached before TikTok publishing." });
   const result = await publishTikTokVideo(item, req.body || {});
   await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
   res.status(result.uncertain ? 202 : 200).json(result);
@@ -327,7 +329,7 @@ async function createNativeQueueVideo(itemId) {
     }
     return updated;
   } catch (error) {
-    await queue.update(itemId, { status: "pending", approved: false, reviewNote: `Studio video could not be completed: ${String(error.message || error).slice(0, 300)}. Retry video production; image-only publishing is blocked.` });
+    await queue.update(itemId, { media: null, status: "failed", approved: false, reviewNote: `Studio video could not be completed: ${String(error.message || error).slice(0, 300)}. No video is available to publish; retry video production.` });
     await logEvent("native_studio_video_generation_failed", { itemId, error: String(error.message || error).slice(0, 500) });
     throw error;
   }
