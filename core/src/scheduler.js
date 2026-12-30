@@ -232,12 +232,10 @@ export async function prepareContentNow() {
 async function prepareContentHorizon() {
   const state = await getState();
   const quotaUntil = Date.parse(state.ttsQuotaBlockedUntil || "");
-  if (Number.isFinite(quotaUntil) && quotaUntil > Date.now()) {
-    await logEvent("autonomous_preparation_paused_tts_quota", { retryAfter: new Date(quotaUntil).toISOString() });
-    return;
-  }
-  if (state.ttsQuotaBlockedUntil) await setState({ ttsQuotaBlockedUntil: null, ttsQuotaBlockReason: null });
+  const ttsQuotaBlocked = Number.isFinite(quotaUntil) && quotaUntil > Date.now();
+  if (state.ttsQuotaBlockedUntil && !ttsQuotaBlocked) await setState({ ttsQuotaBlockedUntil: null, ttsQuotaBlockReason: null });
   // Pause stops external publishing, not preparation of the rolling content buffer.
+  // A TTS quota block pauses only video-dependent Instagram/TikTok slots, not Facebook.
   const settings = await getScheduleSettings();
   // Keep the default modest for free-tier AI quotas; operators can choose 1–14 days explicitly.
   const configuredHorizon = Number.parseInt(process.env.NOVA_CONTENT_HORIZON_DAYS || "3", 10);
@@ -247,6 +245,10 @@ async function prepareContentHorizon() {
     const targetDate = today.plus({ days: offset });
     const weekday = targetDate.weekday;
     for (const [platform, config] of Object.entries(settings.platforms)) {
+      if (ttsQuotaBlocked && ["instagram", "tiktok"].includes(platform)) {
+        await logEvent("autonomous_video_preparation_paused_tts_quota", { platform, retryAfter: new Date(quotaUntil).toISOString() });
+        continue;
+      }
       if (!config.enabled || !platforms[platform]?.enabled() || !config.days.includes(weekday)) continue;
       for (const time of config.times) {
         const slotKey = `${platform}:${targetDate.toISODate()}:${time}`;
