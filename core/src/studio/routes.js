@@ -76,7 +76,7 @@ export function registerStudioRoutes(app, s) {
     const sheet = req.body?.sheet === true;
     const expression = req.body?.expression || "neutral";
     if (!sheet && !EXPRESSIONS.includes(expression)) throw httpError(400, `Expression must be one of: ${EXPRESSIONS.join(", ")}`);
-    const png = await rasterize(sheet ? expressionSheetSvg(c.appearance, { name: c.name }) : characterSvg(c.appearance, { expression });
+    const png = await rasterize(sheet ? expressionSheetSvg(c.appearance, { name: c.name }) : characterSvg(c.appearance, { expression }));
     if (req.body?.save === false) return res.json({ image: dataUrl(png.data), width: png.width, height: png.height });
     const asset = await library.saveAsset({ method: "template_graphic", provider: "nova-character-kit", title: `${c.name} ${sheet ? "expression sheet" : req.body?.expression || "neutral"}`, mimeType: "image/png", data: png.data, meta: { characterId: c.id, sheet } });
     await library.linkAsset({ assetId: asset.id, seriesId: c.seriesId, characterId: c.id, role: sheet ? "expression_sheet" : "character_art" });
