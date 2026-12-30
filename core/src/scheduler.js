@@ -5,7 +5,7 @@ import { generateIdea, generatePostImage } from "./brain.js";
 import { saveMedia, saveVideoUpload, consumeVideoUpload, getVideoMedia, deleteMedia, reserveDailyImage, purgeOrphanMedia } from "./media.js";
 import { pickSlot, computeItemStatus, retryDecision } from "./schedule-logic.js";
 import { buildIdeaContext } from "./content-context.js";
-import { getState } from "./state.js";
+import { getState, setState } from "./state.js";
 import { logEvent } from "./log.js";
 import { platforms } from "./platforms/index.js";
 import { renderTemplate, sizeForPlatform } from "./studio/graphics.js";
@@ -231,6 +231,12 @@ export async function prepareContentNow() {
 
 async function prepareContentHorizon() {
   const state = await getState();
+  const quotaUntil = Date.parse(state.ttsQuotaBlockedUntil || "");
+  if (Number.isFinite(quotaUntil) && quotaUntil > Date.now()) {
+    await logEvent("autonomous_preparation_paused_tts_quota", { retryAfter: new Date(quotaUntil).toISOString() });
+    return;
+  }
+  if (state.ttsQuotaBlockedUntil) await setState({ ttsQuotaBlockedUntil: null, ttsQuotaBlockReason: null });
   // Pause stops external publishing, not preparation of the rolling content buffer.
   const settings = await getScheduleSettings();
   // Keep the default modest for free-tier AI quotas; operators can choose 1–14 days explicitly.
