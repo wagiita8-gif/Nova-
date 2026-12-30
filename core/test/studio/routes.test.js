@@ -53,14 +53,15 @@ test("options expose templates, sizes, genres and character choices for the UI",
   assert.ok(r.body.templates.includes("carousel")); assert.ok(r.body.sizes.story); assert.ok(r.body.genres.mystery);
   assert.equal(r.body.expressions.length, 8); assert.ok(r.body.fruits.includes("mango")); assert.ok(r.body.relationshipKinds.includes("ex"));
 });
-test("character art previews render real images, validate input, and can show the whole expression sheet", async () => {
+test("character art previews render humans, robots and fruit, validate input, and can show the whole expression sheet", async () => {
   const { app } = build();
   const one = await request(app, "POST", "/api/studio/character-art/preview", { body: { appearance: { kind: "fruit", fruit: "pear" }, expression: "sad" } });
   assert.equal(one.status, 200); assert.match(one.body.image, /^data:image\/png;base64,/); assert.equal(one.body.width, 400);
   assert.match(one.body.description, /pear/);
   const sheet = await request(app, "POST", "/api/studio/character-art/preview", { body: { appearance: { kind: "fruit", fruit: "pear" }, sheet: true, name: "Pip" } });
   assert.equal(sheet.body.width, 1040);
-  assert.equal((await request(app, "POST", "/api/studio/character-art/preview", { body: { appearance: { kind: "robot" } } })).status, 400);
+  assert.equal((await request(app, "POST", "/api/studio/character-art/preview", { body: { appearance: { kind: "robot" } } })).status, 200);
+  assert.equal((await request(app, "POST", "/api/studio/character-art/preview", { body: { appearance: { kind: "dragon" } } })).status, 400);
   assert.equal((await request(app, "POST", "/api/studio/character-art/preview", { body: { appearance: {}, expression: "furious" } })).status, 400);
 });
 test("graphics: preview without saving, save to the library as a designed graphic, and clear errors", async () => {

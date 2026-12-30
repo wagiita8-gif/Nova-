@@ -64,7 +64,9 @@ export function registerStudioRoutes(app, s) {
   app.post("/api/studio/character-art/preview", route(async (req, res) => {
     const appearance = validateAppearance(req.body?.appearance || {});
     const sheet = req.body?.sheet === true;
-    const svg = sheet ? expressionSheetSvg(appearance, { name: String(req.body?.name || "").slice(0, 40) }) : characterSvg(appearance, { expression: req.body?.expression || "neutral" });
+    const expression = req.body?.expression || "neutral";
+    if (!sheet && !EXPRESSIONS.includes(expression)) throw httpError(400, `Expression must be one of: ${EXPRESSIONS.join(", ")}`);
+    const svg = sheet ? expressionSheetSvg(appearance, { name: String(req.body?.name || "").slice(0, 40) }) : characterSvg(appearance, { expression });
     const png = await rasterize(svg);
     res.json({ image: dataUrl(png.data), width: png.width, height: png.height, description: describeAppearance(appearance), method: "template_graphic" });
   }));
@@ -72,7 +74,9 @@ export function registerStudioRoutes(app, s) {
     const c = await story.getCharacter(req.params.id);
     if (!c) throw httpError(404, "Character not found");
     const sheet = req.body?.sheet === true;
-    const png = await rasterize(sheet ? expressionSheetSvg(c.appearance, { name: c.name }) : characterSvg(c.appearance, { expression: req.body?.expression || "neutral" }));
+    const expression = req.body?.expression || "neutral";
+    if (!sheet && !EXPRESSIONS.includes(expression)) throw httpError(400, `Expression must be one of: ${EXPRESSIONS.join(", ")}`);
+    const png = await rasterize(sheet ? expressionSheetSvg(c.appearance, { name: c.name }) : characterSvg(c.appearance, { expression });
     if (req.body?.save === false) return res.json({ image: dataUrl(png.data), width: png.width, height: png.height });
     const asset = await library.saveAsset({ method: "template_graphic", provider: "nova-character-kit", title: `${c.name} ${sheet ? "expression sheet" : req.body?.expression || "neutral"}`, mimeType: "image/png", data: png.data, meta: { characterId: c.id, sheet } });
     await library.linkAsset({ assetId: asset.id, seriesId: c.seriesId, characterId: c.id, role: sheet ? "expression_sheet" : "character_art" });
