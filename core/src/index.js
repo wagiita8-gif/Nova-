@@ -137,7 +137,7 @@ app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.jso
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
-  if (["rendering_video", "paused_quota"].includes(item.status)) return res.status(409).json({ error: "This Studio film is not audio-ready. Wait for NOVA to finish its narration retry before publishing." });
+  if (item.status === "rendering_video") return res.status(409).json({ error: "NOVA Studio is still rendering this video. Wait until the MP4 is ready before publishing." });
   if (item.media?.type !== "video") return res.status(400).json({ error: "A completed video must be attached before TikTok publishing." });
   const result = await publishTikTokVideo(item, req.body || {});
   await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
