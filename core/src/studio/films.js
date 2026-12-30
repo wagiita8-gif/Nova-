@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { validateFilm, ensureDistinctVoices, filmDuration, frame } from "./film.js";
+import { synthMusic } from "./video.js";
 
 const FPS = 12, MAX_SECONDS = 90, LIP_SYNC_RATE = 30;
 const bad = (m, statusCode = 400) => Object.assign(new Error(m), { statusCode });
@@ -72,22 +73,30 @@ export async function encodeFilm({ ffmpeg, film, out, rasterize, audioClips = []
     child.stdin.end();
     await done;
 
-    if (audioClips.length) {
-      const inputs = [];
-      for (let i = 0; i < audioClips.length; i++) {
-        const clip = audioClips[i];
-        const file = path.join(dir, `voice-${i}.wav`);
-        await fs.writeFile(file, wavFromPcm(clip.pcm, clip.rate));
-        inputs.push(file);
-      }
-      const filters = audioClips.map((clip, i) => `[${i + 1}:a]adelay=${Math.max(0, Math.round(clip.at * 1000))}:all=1[voice${i}]`);
-      const mixInputs = audioClips.map((_, i) => `[voice${i}]`).join("");
-      filters.push(`${mixInputs}amix=inputs=${audioClips.length}:duration=longest:dropout_transition=0,apad[aout]`);
-      await runFfmpeg(ffmpeg, ["-y", "-i", silent, ...inputs.flatMap((file) => ["-i", file]), "-filter_complex", filters.join(";"),
-        "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-t", String(seconds), "-movflags", "+faststart", out]);
-    } else {
-      await fs.rename(silent, out);
+    // Every exported Studio film gets an original NOVA-generated soundtrack.
+    // Character dialogue is mixed above the music; there is no silent-MP4 success path.
+    const inputs = [];
+    for (let i = 0; i < audioClips.length; i++) {
+      const clip = audioClips[i];
+      const file = path.join(dir, `voice-${i}.wav`);
+      await fs.writeFile(file, wavFromPcm(clip.pcm, clip.rate));
+      inputs.push(file);
     }
+    const music = path.join(dir, "nova-original-music.wav");
+    await fs.writeFile(music, synthMusic(seconds, 22050));
+    const args = ["-y", "-i", silent, ...inputs.flatMap((file) => ["-i", file]), "-i", music];
+    const filters = audioClips.map((clip, i) => `[${i + 1}:a]adelay=${Math.max(0, Math.round(clip.at * 1000))}:all=1[voice${i}]`);
+    const musicIndex = audioClips.length + 1;
+    filters.push(`[${musicIndex}:a]volume=0.32[music]`);
+    if (audioClips.length) {
+      const mixInputs = audioClips.map((_, i) => `[voice${i}]`).join("");
+      filters.push(`${mixInputs}amix=inputs=${audioClips.length}:duration=longest:dropout_transition=0,volume=0.9[voices]`);
+      filters.push("[voices][music]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95,apad[aout]");
+    } else {
+      filters.push("[music]apad[aout]");
+    }
+    await runFfmpeg(ffmpeg, [...args, "-filter_complex", filters.join(";"),
+      "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-t", String(seconds), "-movflags", "+faststart", out]);
     onProgress(100);
   } catch (e) {
     child.kill();
