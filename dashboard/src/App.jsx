@@ -478,9 +478,9 @@ export default function App() {
             {i.status === "rendering_video" && <small className="line">NOVA Studio is rendering the animated video…</small>}
             {i.status === "paused_quota" && <small className="line">Paused for narration quota. NOVA will retry the saved film after {i.retryAfter ? new Date(i.retryAfter).toLocaleString() : "the cooldown"} during its next autonomous preparation run. No new storyboard or animation will be generated.</small>}
             <button className="go line" disabled={busy || i.status === "rendering_video" || i.status === "paused_quota" && (!i.retryAfter || Date.parse(i.retryAfter) > Date.now()) || i.status === "posted"} onClick={() => renderQueueVideo(i)}>{i.status === "paused_quota" ? "Waiting for narration cooldown" : i.media?.type === "video" ? "Regenerate video with audio" : "Create native Studio video"}</button>
-            {i.media?.type !== "video" && <label className="line">Or attach an MP4/MOV video (up to 50 MB)
+            <label className="line">{i.media?.type === "video" ? "Replace attached video (MP4/MOV, up to 50 MB)" : "Or attach an MP4/MOV video (up to 50 MB)"}
               <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachVideo(i, file); e.target.value = ""; }} />
-            </label>}
+            </label>
           </> : <>
             {i.imagePrompt && <button className="line" onClick={() => navigator.clipboard?.writeText(i.imagePrompt).then(() => setNotice("Image prompt copied."), () => setNotice("Could not copy automatically."))}>Copy image prompt</button>}
             <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
