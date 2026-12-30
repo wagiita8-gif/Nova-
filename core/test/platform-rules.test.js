@@ -25,6 +25,9 @@ test("a valid Instagram and Facebook target pass", () => {
 });
 test("Instagram needs media; Facebook does not", () => {
   assert.match(check({ platform: "instagram", caption: "x y z" }, { hasMedia: false }).errors.join(), /needs an image or video/);
+  assert.match(check({ platform: "tiktok", caption: "x y z" }, { hasMedia: false }).errors.join(), /needs a video/);
+  assert.match(check({ platform: "tiktok", caption: "x y z" }, { mediaType: "image" }).errors.join(), /accepts video media only/);
+  assert.equal(check({ platform: "tiktok", caption: "x y z" }, { mediaType: "video" }).ok, true);
   assert.equal(check({ platform: "facebook", caption: "text only" }, { hasMedia: false }).ok, true);
 });
 test("caption limits include hashtags, and Instagram allows at most 30", () => {
@@ -36,7 +39,7 @@ test("caption limits include hashtags, and Instagram allows at most 30", () => {
 });
 test("empty caption and unknown platform are rejected", () => {
   assert.match(check({ platform: "facebook", caption: "  " }).errors.join(), /Write a caption/);
-  assert.equal(check({ platform: "tiktok", caption: "hi" }).ok, false);
+  assert.equal(check({ platform: "bluesky", caption: "hi" }).ok, false);
 });
 test("exact times must be in the future and valid", () => {
   assert.match(check({ platform: "facebook", caption: "hi", schedule: { mode: "at", localAt: "2026-12-16T11:59" } }).errors.join(), /at least 2 minutes/); // 11:59 Nairobi = 08:59Z, in the past
@@ -50,4 +53,4 @@ test("approving into recurring slots needs that platform's schedule enabled; exa
   assert.equal(check({ platform: "instagram", caption: "hi", approve: true, schedule: { mode: "at", localAt: "2026-12-17T10:00" } }, { scheduleSettings: off }).ok, true);
   assert.equal(check({ platform: "instagram", caption: "hi", approve: false, schedule: { mode: "slot" } }, { scheduleSettings: off }).ok, true); // saving for review is fine
 });
-test("only connected-type platforms are described", () => assert.deepEqual(Object.keys(PLATFORM_RULES).sort(), ["facebook", "instagram"]));
+test("composer rules include TikTok", () => assert.deepEqual(Object.keys(PLATFORM_RULES).sort(), ["facebook", "instagram", "tiktok"]));

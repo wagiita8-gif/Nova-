@@ -24,7 +24,7 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
         ...r, connected: !!platforms[name]?.enabled(), recurringSchedule: !!settings.platforms?.[name]?.enabled && !!settings.platforms?.[name]?.times?.length,
       }])),
       library: !!library,
-      video: { supported: true, maxBytes: MAX_VIDEO_BYTES, maxStorageBytes: MAX_TOTAL_VIDEO_STORAGE_BYTES, mimeTypes: ALLOWED_VIDEO_TYPES, formats: { facebook: "Page video", instagram: "Reel" } },
+      video: { supported: true, maxBytes: MAX_VIDEO_BYTES, maxStorageBytes: MAX_TOTAL_VIDEO_STORAGE_BYTES, mimeTypes: ALLOWED_VIDEO_TYPES, formats: { facebook: "Page video", instagram: "Reel", tiktok: "TikTok video" } },
     };
   }
 
@@ -81,10 +81,20 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
         else mediaPlan = { kind: "copy", from: m.sameAs };
       } else if (m) errors.push("Unrecognised media. Use an image/video upload, library image or \"same media as\" another platform.");
 
-      const v = validateTarget(target, { hasMedia: !!mediaPlan, now: now(), scheduleSettings: settings, timezone: settings.timezone });
+      const resolveTargetMediaType = (candidate, seen = new Set()) => {
+        if (!candidate || seen.has(candidate)) return null;
+        seen.add(candidate);
+        const candidateMedia = candidate.media;
+        if (candidateMedia?.videoUploadId) return "video";
+        if (candidateMedia?.upload || candidateMedia?.assetId !== undefined) return "image";
+        if (candidateMedia?.sameAs !== undefined && Number.isInteger(candidateMedia.sameAs)) return resolveTargetMediaType(targets[candidateMedia.sameAs], seen);
+        return null;
+      };
+      const mediaType = mediaPlan ? resolveTargetMediaType(target) : null;
+      const v = validateTarget(target, { hasMedia: !!mediaPlan, mediaType, now: now(), scheduleSettings: settings, timezone: settings.timezone });
       errors.push(...v.errors);
       if (errors.length) details.push({ index, platform, errors });
-      else prepared.push({ index, platform, value: v.value, mediaPlan });
+      else prepared.push({ index, platform, value: v.value, mediaPlan, mediaType });
     }
     if (details.length) throw httpError(422, "Some platforms need fixing. Nothing was created.", details);
 
@@ -151,7 +161,9 @@ export function createComposer({ queue, platforms, scheduler, media, library = n
     for (const p of prepared) {
       const item = created.get(p.index);
       let error = null;
-      if (p.value.approve) {
+      if (p.value.approve && p.platform === "tiktok") {
+        await queue.update(item.id, { approved: true, status: "awaiting_tiktok_confirmation", scheduling: [{ platform: "tiktok", note: "Video prepared. Review TikTok privacy settings and confirm this post before sending." }] });
+      } else if (p.value.approve) {
         try { await scheduler.approveAndSchedule(item.id); } catch (e) { error = e.message; }
       }
       const fresh = (await queue.get(item.id)) || item;

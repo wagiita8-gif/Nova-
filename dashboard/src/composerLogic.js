@@ -21,8 +21,10 @@ export async function buildTargets({ chosen, sharedMode, shared, custom, plans, 
       schedule: plan.scheduleMode === "at" ? { mode: "at", localAt: plan.localAt } : { mode: "slot" },
     };
     if (content.assetId) {
+      if (platform === "tiktok") throw new Error("TikTok accepts video only. Choose an MP4 or MOV video.");
       target.media = { assetId: content.assetId }; // an approved image from the studio library
     } else if (content.file) {
+      if (platform === "tiktok" && !content.file.type.startsWith("video/")) throw new Error("TikTok accepts video only. Choose an MP4 or MOV video.");
       if (sharedMode && firstUpload >= 0) target.media = { sameAs: firstUpload };
       else if (content.file.type.startsWith("video/")) {
         if (!uploadVideo) throw new Error("Video upload is not available in this dashboard build.");

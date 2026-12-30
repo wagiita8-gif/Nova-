@@ -6,7 +6,7 @@ const NOW = new Date("2026-12-16T09:00:00Z");
 const PNG = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.alloc(40, 7)]).toString("base64");
 const upload = (altText) => ({ upload: { mimeType: "image/png", data: PNG, ...(altText ? { altText } : {}) } });
 
-function setup({ connected = ["facebook", "instagram"], recurring = ["facebook", "instagram"], failApprove = [], failSave = false, library = null } = {}) {
+function setup({ connected = ["facebook", "instagram", "tiktok"], recurring = ["facebook", "instagram"], failApprove = [], failSave = false, library = null } = {}) {
   const items = new Map(); let n = 0;
   const queue = {
     items,
@@ -17,7 +17,7 @@ function setup({ connected = ["facebook", "instagram"], recurring = ["facebook",
   const store = new Map(); const calls = { approve: [], reject: [], copy: [], del: [] };
   const jobs = new Map();
   const scheduler = {
-    async getScheduleSettings() { return { timezone: "Africa/Nairobi", platforms: Object.fromEntries(["facebook", "instagram"].map((p) => [p, { enabled: recurring.includes(p), times: ["18:30"] }])) }; },
+    async getScheduleSettings() { return { timezone: "Africa/Nairobi", platforms: Object.fromEntries(["facebook", "instagram", "tiktok"].map((p) => [p, { enabled: recurring.includes(p), times: ["18:30"] }])) }; },
     async approveAndSchedule(id) {
       const it = items.get(id); calls.approve.push(id);
       if (failApprove.includes(it.platforms[0])) throw new Error("scheduler exploded");
@@ -38,7 +38,7 @@ function setup({ connected = ["facebook", "instagram"], recurring = ["facebook",
     async copyMedia(from, to) { calls.copy.push([from, to]); const m = store.get(from); if (!m) return null; store.set(to, m); return { mime_type: m.mimeType, alt_text: m.altText }; },
     async deleteMedia(id) { calls.del.push(id); return store.delete(id); },
   };
-  const platforms = Object.fromEntries(["facebook", "instagram"].map((p) => [p, { enabled: () => connected.includes(p) }]));
+  const platforms = Object.fromEntries(["facebook", "instagram", "tiktok"].map((p) => [p, { enabled: () => connected.includes(p) }]));
   const events = [];
   const composer = createComposer({ queue, platforms, scheduler, media, library, logEvent: async (t, d) => events.push([t, d]), now: () => NOW, newId: () => "group-1" });
   return { composer, queue, scheduler, media, calls, jobs, events };
@@ -94,7 +94,7 @@ test("unconnected, unknown and duplicate platforms are refused with clear messag
   const b = setup();
   await assert.rejects(() => b.composer.createPosts({ targets: [{ platform: "facebook", caption: "one" }, { platform: "facebook", caption: "two" }] }), (e) => /only once/.test(e.details.map((d) => d.errors.join()).join()));
   await assert.rejects(() => b.composer.createPosts({ targets: [] }), /at least one platform/);
-  await assert.rejects(() => b.composer.createPosts({ targets: [{ platform: "tiktok", caption: "x" }] }), (e) => e.statusCode === 422);
+  await assert.rejects(() => b.composer.createPosts({ targets: [{ platform: "bluesky", caption: "x" }] }), (e) => e.statusCode === 422);
 });
 
 test("bad images are rejected before anything is created", async () => {
@@ -198,6 +198,17 @@ test("video uploads create video media descriptors and can be shared across plat
   assert.equal(ig.media.type, "video");
   assert.equal(media.videoStore.size, 2);
   assert.equal(fb.media.mimeType, "video/mp4");
+});
+
+test("TikTok Composer accepts videos only and queues them for explicit privacy confirmation", async () => {
+  const { composer, queue } = setup();
+  await assert.rejects(() => composer.createPosts({ targets: [{ platform: "tiktok", caption: "A NOVA story", media: upload(), approve: true }] }), (e) => e.statusCode === 422 && /accepts video media only/.test(e.details[0].errors.join()));
+  const result = await composer.createPosts({ targets: [{ platform: "tiktok", caption: "A NOVA animated story", media: { videoUploadId: "video-upload-1" }, schedule: { mode: "at", localAt: "2026-12-17T18:30" }, approve: true }] });
+  const item = await queue.get(result.items[0].id);
+  assert.equal(item.media.type, "video");
+  assert.equal(item.status, "awaiting_tiktok_confirmation");
+  assert.equal(item.approved, true);
+  assert.equal(result.items[0].scheduling[0].platform, "tiktok");
 });
 
 test("an expired video upload is rejected before queue items are created", async () => {
