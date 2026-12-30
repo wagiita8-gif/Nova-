@@ -351,6 +351,28 @@ export default function App() {
     finally { setBusy(false); }
   };
 
+  const attachVideo = async (item, file) => {
+    if (!file) return;
+    if (!["video/mp4", "video/quicktime"].includes(file.type)) { setNotice("Choose an MP4 or MOV video."); return; }
+    if (file.size > 50 * 1024 * 1024) { setNotice("Choose a video smaller than 50 MB."); return; }
+    setBusy(true); setNotice("");
+    try {
+      await call(`/api/queue/${item.id}/video-upload`, "POST", file);
+      setNotice("Video attached. Review it before approving or confirming publication.");
+      await refresh();
+    } catch (e) { setNotice(e.message); }
+    finally { setBusy(false); }
+  };
+
+  const renderQueueVideo = async (item) => {
+    setBusy(true); setNotice("NOVA Studio is rendering the animated video. This can take several minutes.");
+    try {
+      await call(`/api/queue/${item.id}/render-video`, "POST", {});
+      await refresh();
+    } catch (e) { setNotice(e.message); }
+    finally { setBusy(false); }
+  };
+
   const selected = conversations.find((c) => c.id === selectedConversation);
   const inbox = useMemo(() => conversations.filter((c) => c.kind === "human"), [conversations]);
   const visibleQueue = useMemo(() => queue.filter((item) => queueFilter === "all" || (queueFilter === "attention" ? ["pending", "failed"].includes(item.status) : queueFilter === "posted" ? item.status === "posted" : false)), [queue, queueFilter]);
@@ -451,10 +473,19 @@ export default function App() {
           <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
           {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
           {(i.platforms || []).includes("tiktok") && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
-          {i.imagePrompt && <button className="line" onClick={() => navigator.clipboard?.writeText(i.imagePrompt).then(() => setNotice("Image prompt copied. Paste it into ChatGPT or any image tool, then attach the result below."), () => setNotice("Could not copy automatically. Select the prompt text instead."))}>Copy image prompt</button>}
-          <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />
-          </label>
+          {i.reviewNote && <small className="line">{i.reviewNote}</small>}
+          {(i.platforms || []).some((p) => ["instagram", "tiktok"].includes(p)) ? <>
+            {i.status === "rendering_video" && <small className="line">NOVA Studio is rendering the animated video…</small>}
+            {i.media?.type !== "video" && <button className="go line" disabled={busy || i.status === "rendering_video" || i.status === "posted"} onClick={() => renderQueueVideo(i)}>Create native Studio video</button>}
+            {i.media?.type !== "video" && <label className="line">Or attach an MP4/MOV video (up to 50 MB)
+              <input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachVideo(i, file); e.target.value = ""; }} />
+            </label>}
+          </> : <>
+            {i.imagePrompt && <button className="line" onClick={() => navigator.clipboard?.writeText(i.imagePrompt).then(() => setNotice("Image prompt copied."), () => setNotice("Could not copy automatically."))}>Copy image prompt</button>}
+            <label className="line">Attach post image (PNG, JPEG, WebP or SVG)
+              <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" disabled={busy || i.status === "posted"} onChange={(e) => { const file = e.target.files?.[0]; if (file) attachImage(i, file); e.target.value = ""; }} />
+            </label>
+          </>}
           {i.groupId && <small className="line">Group {i.groupId.slice(0, 8)} · {(i.platforms || []).join(", ")}</small>}
           {i.scheduleMode === "at" && i.scheduledFor && <small className="line">Planned: {new Date(i.scheduledFor).toLocaleString()}</small>}
           {i.scheduling?.map((j, n) => <small key={n} className="line">{j.platform}: {j.scheduled_at ? new Date(j.scheduled_at).toLocaleString() : j.note}</small>)}
