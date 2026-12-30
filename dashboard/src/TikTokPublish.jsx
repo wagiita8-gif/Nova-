@@ -3,6 +3,7 @@ import { useState } from "react";
 export function TikTokPublish({ item, call, setNotice }) {
   const [open, setOpen] = useState(false);
   const [creator, setCreator] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
   const [privacy, setPrivacy] = useState("");
   const [title, setTitle] = useState("");
   const [consent, setConsent] = useState(false);
@@ -21,9 +22,14 @@ export function TikTokPublish({ item, call, setNotice }) {
     setBusy(true);
     setError("");
     try {
-      const data = await call("/api/platforms/tiktok/creator-info", "POST", {});
+      const [data, preview] = await Promise.all([
+        call("/api/platforms/tiktok/creator-info", "POST", {}),
+        call(`/api/platforms/tiktok/preview/${encodeURIComponent(item.id)}`, "POST", {})
+      ]);
       if (!data.privacy_level_options?.length) throw new Error("TikTok did not return any privacy options.");
+      if (!preview.url) throw new Error("NOVA could not prepare a video preview.");
       setCreator(data);
+      setPreviewUrl(preview.url);
       // TikTok requires the creator to make an explicit privacy selection; never preselect one.
       setPrivacy("");
       const tags = Array.isArray(item.hashtags)
@@ -111,7 +117,7 @@ export function TikTokPublish({ item, call, setNotice }) {
       <p>Account: @{creator.creator_username || creator.creator_nickname || "connected account"}</p>
       <b>Video preview</b>
       <p>{item.title}</p>
-      {item.media?.url && <video controls playsInline preload="metadata" src={item.media.url} style={{ width: "100%", maxHeight: 360 }} />}
+      {previewUrl && <video controls playsInline preload="metadata" src={previewUrl} style={{ width: "100%", maxHeight: 360 }} />}
       <label>Post title, caption and hashtags
         <textarea rows={4} maxLength={2200} value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} />
       </label>
