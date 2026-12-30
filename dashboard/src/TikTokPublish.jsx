@@ -4,6 +4,7 @@ export function TikTokPublish({ item, call, setNotice }) {
   const [open, setOpen] = useState(false);
   const [creator, setCreator] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [videoDuration, setVideoDuration] = useState(null);
   const [privacy, setPrivacy] = useState("");
   const [title, setTitle] = useState("");
   const [consent, setConsent] = useState(false);
@@ -30,6 +31,7 @@ export function TikTokPublish({ item, call, setNotice }) {
       if (!preview.url) throw new Error("NOVA could not prepare a video preview.");
       setCreator(data);
       setPreviewUrl(preview.url);
+      setVideoDuration(null);
       // TikTok requires the creator to make an explicit privacy selection; never preselect one.
       setPrivacy("");
       const tags = Array.isArray(item.hashtags)
@@ -106,7 +108,9 @@ export function TikTokPublish({ item, call, setNotice }) {
     } finally { setBusy(false); }
   };
 
-  const canPublish = consent && musicConfirmed && !!privacy && !!title.trim()
+  const durationLimit = Number(creator?.max_video_post_duration_sec || 0);
+  const durationAllowed = durationLimit > 0 && videoDuration !== null && videoDuration <= durationLimit;
+  const canPublish = consent && musicConfirmed && !!privacy && !!title.trim() && durationAllowed
     && (!commercialContent || yourBrand || brandedContent)
     && !(privacy === "SELF_ONLY" && brandedContent) && !busy;
 
@@ -117,7 +121,9 @@ export function TikTokPublish({ item, call, setNotice }) {
       <p>Account: @{creator.creator_username || creator.creator_nickname || "connected account"}</p>
       <b>Video preview</b>
       <p>{item.title}</p>
-      {previewUrl && <video controls playsInline preload="metadata" src={previewUrl} style={{ width: "100%", maxHeight: 360 }} />}
+      {previewUrl && <video controls playsInline preload="metadata" src={previewUrl} onLoadedMetadata={(event) => setVideoDuration(event.currentTarget.duration)} style={{ width: "100%", maxHeight: 360 }} />}
+      {videoDuration === null && <small>Loading video details… publishing unlocks after TikTok's duration limit can be checked.</small>}
+      {videoDuration !== null && durationLimit > 0 && videoDuration > durationLimit && <p role="alert">This video is {Math.ceil(videoDuration)} seconds; TikTok allows up to {durationLimit} seconds for this account. Replace it with a shorter video before publishing.</p>}
       <label>Post title, caption and hashtags
         <textarea rows={4} maxLength={2200} value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} />
       </label>
