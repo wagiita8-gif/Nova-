@@ -322,7 +322,6 @@ function isProviderQuotaError(error) {
 async function createNativeQueueVideo(itemId) {
   const item = await queue.get(itemId);
   if (!item) throw new Error("Queue item not found.");
-  if (item.status === "rendering_video") return item;
   await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: item.studioFilmId
     ? "NOVA is resuming audio production from the saved Studio film. The story and animation plan will not be regenerated."
     : "NOVA is producing the animated Studio video once. No image or slideshow substitute will be used." });
