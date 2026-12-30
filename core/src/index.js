@@ -303,7 +303,7 @@ setAutonomousLibrary(studioLibrary, studioVideos, undefined, renderAutonomousFil
 function ttsQuotaCooldown(error) {
   const message = String(error?.message || error || "");
   if (!/(quota exceeded|rate limit|429|free_tier_requests|requests per day limit exceeded)/i.test(message)) return null;
-  const retry = /retry in\\s+(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?/i.exec(message);
+  const retry = /retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i.exec(message);
   const delayMs = retry
     ? ((Number(retry[1] || 0) * 3600 + Number(retry[2] || 0) * 60 + Number(retry[3] || 0)) * 1000)
     : 24 * 60 * 60 * 1000;
