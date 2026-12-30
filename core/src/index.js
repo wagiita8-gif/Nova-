@@ -325,7 +325,10 @@ async function createNativeQueueVideo(itemId) {
   const item = await queue.get(itemId);
   if (!item) throw new Error("Queue item not found.");
   const quotaCooldown = await activeTtsQuotaCooldown();
-  if (quotaCooldown) throw Object.assign(new Error(`Narration is paused until ${quotaCooldown.until}. NOVA will not spend another TTS request during the cooldown.`), { statusCode: 429 });
+  if (quotaCooldown) {
+    return queue.update(itemId, { status: "paused_quota", approved: false,
+      reviewNote: `Paused — narration quota cooldown ends ${quotaCooldown.until}. NOVA preserved this item and will not retry early.` });
+  }
   await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: "NOVA is producing the animated Studio video. No image or slideshow substitute will be used." });
   try {
     const rendered = await renderAutonomousFilm(item);
