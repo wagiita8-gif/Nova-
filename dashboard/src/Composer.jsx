@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { parseTags, fullLength, buildTargets } from "./composerLogic.js";
 
-const ORDER = ["facebook", "instagram"];
+const ORDER = ["facebook", "instagram", "tiktok"];
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const VIDEO_TYPES = ["video/mp4", "video/quicktime"];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
@@ -31,7 +31,7 @@ function LibraryPicker({ call, onPick }) {
   );
 }
 
-function ContentEditor({ title, content, onChange, limits, setNotice, call }) {
+function ContentEditor({ title, platform, content, onChange, limits, setNotice, call }) {
   const tags = parseTags(content.hashtags);
   const previewUrl = useMemo(() => content.file && content.file.type.startsWith("video/") ? URL.createObjectURL(content.file) : "", [content.file]);
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
@@ -41,19 +41,20 @@ function ContentEditor({ title, content, onChange, limits, setNotice, call }) {
       <textarea rows={5} value={content.caption} onChange={(e) => onChange({ ...content, caption: e.target.value })} placeholder="Write the caption…" />
       <input value={content.hashtags} onChange={(e) => onChange({ ...content, hashtags: e.target.value })} placeholder="Hashtags, separated by spaces (optional)" />
       <small className="line">{limits.map((l) => <span key={l.name} className={fullLength(content) > l.max || tags.length > l.maxTags ? "over" : ""}>{l.label}: {fullLength(content)}/{l.max} characters, {tags.length}/{l.maxTags} hashtags{limits.length > 1 ? " · " : ""}</span>)}</small>
-      <label className="line">Media (PNG/JPEG/WebP image up to 8 MB, or MP4/MOV video up to 50 MB)
-        <input type="file" accept={[...IMAGE_TYPES, ...VIDEO_TYPES].join(",")} onChange={(e) => {
+      <label className="line">{platform === "tiktok" ? "TikTok video (MP4/MOV, up to 50 MB; images are not accepted)" : "Media (PNG/JPEG/WebP image up to 8 MB, or MP4/MOV video up to 50 MB)"}
+        <input type="file" accept={(platform === "tiktok" ? VIDEO_TYPES : [...IMAGE_TYPES, ...VIDEO_TYPES]).join(",")} onChange={(e) => {
           const file = e.target.files?.[0];
           if (!file) return onChange({ ...content, file: null });
           const image = IMAGE_TYPES.includes(file.type);
           const video = VIDEO_TYPES.includes(file.type);
+          if (platform === "tiktok" && !video) { setNotice("TikTok accepts video only. Choose an MP4 or MOV."); e.target.value = ""; return; }
           if (!image && !video) { setNotice("Use a PNG, JPEG, WebP, MP4 or MOV file."); e.target.value = ""; return; }
           if (image && file.size > MAX_IMAGE_BYTES) { setNotice("That image is larger than 8 MB."); e.target.value = ""; return; }
           if (video && file.size > MAX_VIDEO_BYTES) { setNotice("That video is larger than 50 MB."); e.target.value = ""; return; }
           onChange({ ...content, file, assetId: "", assetTitle: "" });
         }} />
       </label>
-      {call && <LibraryPicker call={call} onPick={(a) => onChange({ ...content, assetId: a.id, assetTitle: a.title || "library image", file: null })} />}
+      {platform !== "tiktok" && call && <LibraryPicker call={call} onPick={(a) => onChange({ ...content, assetId: a.id, assetTitle: a.title || "library image", file: null })} />}
       {content.assetId && <small className="line">Library image: {content.assetTitle} <button className="link" onClick={() => onChange({ ...content, assetId: "", assetTitle: "" })}>remove</button></small>}
       {content.file?.type.startsWith("video/") && <video className="compose-video-preview" src={previewUrl} controls playsInline preload="metadata" />}
       {content.file && content.file.type.startsWith("image/") && <input value={content.altText} onChange={(e) => onChange({ ...content, altText: e.target.value })} placeholder="Describe the image (alt text, optional)" />}
@@ -71,9 +72,10 @@ function PlanEditor({ platform, rules, plan, onChange }) {
       <label className="row"><input type="radio" checked={plan.scheduleMode === "at"} onChange={() => onChange({ ...plan, scheduleMode: "at" })} /> Exact date and time</label>
       {plan.scheduleMode === "at" && <input type="datetime-local" value={plan.localAt} onChange={(e) => onChange({ ...plan, localAt: e.target.value })} />}
       {plan.scheduleMode === "at" && <small className="line">Times use {rules.timezone}.</small>}
+      {platform === "tiktok" && <small className="line">NOVA can prepare the video, but TikTok requires you to review privacy settings and confirm each post before it is sent.</small>}
       <label className="line">After I press Create
         <select value={plan.approve ? "schedule" : "review"} onChange={(e) => onChange({ ...plan, approve: e.target.value === "schedule" })}>
-          <option value="schedule">Approve and schedule it</option>
+          <option value="schedule">{platform === "tiktok" ? "Prepare it for TikTok confirmation" : "Approve and schedule it"}</option>
           <option value="review">Save it for review (nothing is scheduled)</option>
         </select>
       </label>
@@ -133,11 +135,13 @@ export function ComposerForm({ rules, call, setNotice, onCreated, initialSelecte
       {!connected.length && <p className="notice-line">No publishing platform is connected yet.</p>}
       {chosen.length > 1 && <label className="row"><input type="checkbox" checked={same} onChange={(e) => setSame(e.target.checked)} /> Same content on every platform</label>}
       {chosen.length > 0 && (sharedMode
-        ? <ContentEditor title={chosen.length > 1 ? "Content for all platforms" : "Content"} content={shared} onChange={setShared} limits={limits(chosen)} setNotice={setNotice} call={call} />
-        : chosen.map((p) => <ContentEditor key={p} title={`${rules.platforms[p].label} content`} content={custom[p] || blankContent()} onChange={(c) => setCustom((s) => ({ ...s, [p]: c }))} limits={limits([p])} setNotice={setNotice} call={call} />))}
+        ? <ContentEditor title={chosen.length > 1 ? "Content for all platforms" : "Content"} platform={chosen.length === 1 ? chosen[0] : "shared"} content={shared} onChange={setShared} limits={limits(chosen)} setNotice={setNotice} call={call} />
+        : chosen.map((p) => <ContentEditor key={p} title={`${rules.platforms[p].label} content`} platform={p} content={custom[p] || blankContent()} onChange={(c) => setCustom((s) => ({ ...s, [p]: c }))} limits={limits([p])} setNotice={setNotice} call={call} />))}
       {chosen.map((p) => <PlanEditor key={p} platform={p} rules={rules} plan={plans[p] || blankPlan()} onChange={(pl) => setPlans((s) => ({ ...s, [p]: pl }))} />)}
-      {chosen.includes("instagram") && !contentFor("instagram").file && !contentFor("instagram").assetId && <p className="notice-line">Instagram needs an image or video.</p>}
-      <p><small>Videos publish as Facebook Page videos and Instagram Reels. Instagram requires a video or image.</small></p>
+      {chosen.includes("instagram") && !contentFor("instagram").file && !contentFor("instagram").assetId && <p className="notice-line">Instagram needs an image or video. Attach one before creating the post.</p>}
+      {chosen.includes("tiktok") && !contentFor("tiktok").file?.type.startsWith("video/") && <p className="notice-line">TikTok is video-only. Attach an MP4/MOV video; approved image-library assets cannot be used.</p>}
+      {chosen.includes("tiktok") && <p><small>TikTok posts are prepared in the queue and require a final privacy review and confirmation. NOVA will not publish them unattended.</small></p>}
+      <p><small>Videos publish as Facebook Page videos, Instagram Reels or TikTok videos. Instagram accepts images or videos; TikTok accepts videos only.</small></p>
       <button className="go" disabled={busy || !chosen.length} onClick={submit}>{busy ? "Creating…" : `Create ${chosen.length > 1 ? "posts" : "post"}`}</button>
       {problems.length > 0 && <div className="card problems"><b>Nothing was created. Please fix:</b>{problems.map((p, i) => <div key={i}><b>{p.platform}</b><ul>{p.errors.map((e, n) => <li key={n}>{e}</li>)}</ul></div>)}</div>}
       {result && <div className="card"><b>Created</b>{result.items.map((it) => <small className="line" key={it.id}>{it.platform}: {it.error ? `created, but scheduling failed: ${it.error}` : it.approved ? (it.scheduling?.[0]?.scheduled_at ? `scheduled for ${new Date(it.scheduling[0].scheduled_at).toLocaleString()}` : it.scheduling?.[0]?.note || it.status) : "saved for review in the queue"}</small>)}</div>}
