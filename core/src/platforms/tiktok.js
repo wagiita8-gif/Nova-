@@ -4,6 +4,7 @@ export default {
   name: "tiktok",
   mode: "official-api",
   scheduleSupported: false,
+  preparationSupported: true,
   unavailableReason: "Connect TikTok through NOVA using the official Login Kit authorization flow.",
   enabled: isTikTokConnected,
   async check() {
