@@ -300,9 +300,32 @@ async function renderAutonomousFilm(idea) {
 }
 setAutonomousLibrary(studioLibrary, studioVideos, undefined, renderAutonomousFilm);
 
+function ttsQuotaCooldown(error) {
+  const message = String(error?.message || error || "");
+  if (!/(quota exceeded|rate limit|429|free_tier_requests|requests per day limit exceeded)/i.test(message)) return null;
+  const retry = /retry in\\s+(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?/i.exec(message);
+  const delayMs = retry
+    ? ((Number(retry[1] || 0) * 3600 + Number(retry[2] || 0) * 60 + Number(retry[3] || 0)) * 1000)
+    : 24 * 60 * 60 * 1000;
+  return { until: new Date(Date.now() + Math.max(delayMs, 60_000)).toISOString(), reason: message.slice(0, 500) };
+}
+
+async function activeTtsQuotaCooldown() {
+  const state = await getState();
+  const until = Date.parse(state.ttsQuotaBlockedUntil || "");
+  if (!Number.isFinite(until)) return null;
+  if (until <= Date.now()) {
+    await setState({ ttsQuotaBlockedUntil: null, ttsQuotaBlockReason: null });
+    return null;
+  }
+  return { until: new Date(until).toISOString(), reason: state.ttsQuotaBlockReason || "Narration provider quota cooldown." };
+}
+
 async function createNativeQueueVideo(itemId) {
   const item = await queue.get(itemId);
   if (!item) throw new Error("Queue item not found.");
+  const quotaCooldown = await activeTtsQuotaCooldown();
+  if (quotaCooldown) throw Object.assign(new Error(`Narration is paused until ${quotaCooldown.until}. NOVA will not spend another TTS request during the cooldown.`), { statusCode: 429 });
   await queue.update(itemId, { status: "rendering_video", approved: false, reviewNote: "NOVA is producing the animated Studio video. No image or slideshow substitute will be used." });
   try {
     const rendered = await renderAutonomousFilm(item);
@@ -329,8 +352,16 @@ async function createNativeQueueVideo(itemId) {
     }
     return updated;
   } catch (error) {
-    await queue.update(itemId, { media: null, status: "failed", approved: false, reviewNote: `Studio video could not be completed: ${String(error.message || error).slice(0, 300)}. No video is available to publish; retry video production.` });
-    await logEvent("native_studio_video_generation_failed", { itemId, error: String(error.message || error).slice(0, 500) });
+    const cooldown = ttsQuotaCooldown(error);
+    if (cooldown) await setState({ ttsQuotaBlockedUntil: cooldown.until, ttsQuotaBlockReason: cooldown.reason });
+    const status = cooldown ? "paused_quota" : "failed";
+    const note = cooldown
+      ? `Paused — narration quota exhausted. NOVA will not retry before ${cooldown.until}; the prepared story is preserved for the next allowed attempt.`
+      : `Studio video could not be completed: ${String(error.message || error).slice(0, 300)}. No video is available to publish; retry video production.`;
+    await queue.update(itemId, { media: null, status, approved: false, reviewNote: note });
+    await logEvent(cooldown ? "native_studio_video_paused_quota" : "native_studio_video_generation_failed", {
+      itemId, error: String(error.message || error).slice(0, 500), ...(cooldown ? { retryAfter: cooldown.until } : {}),
+    });
     throw error;
   }
 }
@@ -485,6 +516,8 @@ app.post("/api/queue/:id/render-video", aiLimit, route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (!(item.platforms || []).some((p) => ["instagram", "tiktok"].includes(p))) return res.status(400).json({ error: "Only Instagram and TikTok posts require native Studio videos." });
+  const quotaCooldown = await activeTtsQuotaCooldown();
+  if (quotaCooldown) return res.status(429).json({ error: `Narration quota cooldown is active until ${quotaCooldown.until}. NOVA is paused and will not retry early.` });
   if (item.status === "posted") return res.status(409).json({ error: "A published post cannot be regenerated from the queue." });
   await queue.update(item.id, { status: "rendering_video", approved: false, reviewNote: item.media?.type === "video"
     ? "Replacing the existing video with a fresh Studio render that includes character dialogue and NOVA's original soundtrack."
