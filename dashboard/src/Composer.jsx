@@ -65,6 +65,7 @@ function ContentEditor({ title, platform, content, onChange, limits, setNotice, 
 
 function PlanEditor({ platform, rules, plan, onChange }) {
   const info = rules.platforms[platform];
+  if (platform === "tiktok") return <div className="compose-panel"><b>TikTok: final confirmation required</b><p>NOVA prepares the video and places it in the queue. TikTok requires a fresh privacy review and your confirmation before each post, so this Composer will not schedule it for unattended publishing.</p></div>;
   return (
     <div className="compose-panel">
       <b>{info.label}: when to publish</b>
