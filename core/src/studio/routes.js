@@ -51,6 +51,7 @@ export function registerStudioRoutes(app, s) {
   }));
 
   app.get("/api/studio/videos", route(async (req, res) => res.json(await videos.list(req.userId))));
+  app.post("/api/studio/videos/repair-frame-rate", syncLimit, route(async (req, res) => res.status(202).json(await videos.repairExisting(req.userId))));
   app.post("/api/studio/videos", syncLimit, route(async (req, res) => res.status(202).json(await videos.create(req.body || {}))));
   app.get("/api/studio/videos/:id", route(async (req, res) => res.json(await videos.file(req.params.id, req.userId))));
 
