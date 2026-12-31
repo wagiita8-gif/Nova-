@@ -96,7 +96,8 @@ export function TikTokPublish({ item, call, setNotice }) {
           return;
         }
         if (["FAILED", "SEND_TO_USER_INBOX_FAILED"].includes(nextStatus)) {
-          throw new Error(`TikTok reported ${nextStatus}. Check the Activity log before trying again.`);
+          const reason = latest.fail_reason || latest.error_message || latest.error_code || "TikTok did not provide a failure reason.";
+          throw new Error(`TikTok reported ${nextStatus}: ${reason} (publish ID: ${result.publishId}). Check Activity → TikTok status checks for the full response.`);
         }
       }
       setStatus("TikTok is still processing this video. Keep this panel open; NOVA has not sent a second request.");
