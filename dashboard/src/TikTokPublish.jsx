@@ -3,8 +3,18 @@ import { useState } from "react";
 export function TikTokPublish({ item, call, setNotice }) {
   const [open, setOpen] = useState(false);
   const [creator, setCreator] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [videoDuration, setVideoDuration] = useState(null);
   const [privacy, setPrivacy] = useState("");
+  const [title, setTitle] = useState("");
   const [consent, setConsent] = useState(false);
+  const [musicConfirmed, setMusicConfirmed] = useState(false);
+  const [allowComment, setAllowComment] = useState(false);
+  const [allowDuet, setAllowDuet] = useState(false);
+  const [allowStitch, setAllowStitch] = useState(false);
+  const [commercialContent, setCommercialContent] = useState(false);
+  const [yourBrand, setYourBrand] = useState(false);
+  const [brandedContent, setBrandedContent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -13,11 +23,29 @@ export function TikTokPublish({ item, call, setNotice }) {
     setBusy(true);
     setError("");
     try {
-      const data = await call("/api/platforms/tiktok/creator-info", "POST", {});
+      const [data, preview] = await Promise.all([
+        call("/api/platforms/tiktok/creator-info", "POST", {}),
+        call(`/api/platforms/tiktok/preview/${encodeURIComponent(item.id)}`, "POST", {})
+      ]);
       if (!data.privacy_level_options?.length) throw new Error("TikTok did not return any privacy options.");
+      if (!preview.url) throw new Error("NOVA could not prepare a video preview.");
       setCreator(data);
-      setPrivacy(data.privacy_level_options.includes("SELF_ONLY") ? "SELF_ONLY" : data.privacy_level_options[0]);
+      setPreviewUrl(preview.url);
+      setVideoDuration(null);
+      // TikTok requires the creator to make an explicit privacy selection; never preselect one.
+      setPrivacy("");
+      const tags = Array.isArray(item.hashtags)
+        ? item.hashtags.map((tag) => String(tag).startsWith("#") ? String(tag) : `#${tag}`).join(" ")
+        : "";
+      setTitle([item.caption || item.title || "", tags].filter(Boolean).join(" ").slice(0, 2200));
       setConsent(false);
+      setMusicConfirmed(false);
+      setAllowComment(false);
+      setAllowDuet(false);
+      setAllowStitch(false);
+      setCommercialContent(false);
+      setYourBrand(false);
+      setBrandedContent(false);
       setStatus("");
       setOpen(true);
     } catch (err) {
@@ -27,19 +55,24 @@ export function TikTokPublish({ item, call, setNotice }) {
   };
 
   const publish = async () => {
-    if (!consent || !privacy || busy) return;
+    if (!consent || !musicConfirmed || !privacy || busy || !title.trim()) return;
+    if (commercialContent && !yourBrand && !brandedContent) return;
+    if (privacy === "SELF_ONLY" && brandedContent) return;
     setBusy(true);
     setError("");
-    setStatus("Sending video to TikTok…");
+    setStatus("Sending video URL to TikTok…");
     try {
       let result = await call(`/api/platforms/tiktok/publish/${encodeURIComponent(item.id)}`, "POST", {
         consent: true,
         privacyLevel: privacy,
-        disableComment: !!creator.comment_disabled,
-        disableDuet: !!creator.duet_disabled,
-        disableStitch: !!creator.stitch_disabled
+        title: title.trim(),
+        disableComment: !allowComment || !!creator.comment_disabled,
+        disableDuet: !allowDuet || !!creator.duet_disabled,
+        disableStitch: !allowStitch || !!creator.stitch_disabled,
+        brandOrganicToggle: commercialContent && yourBrand,
+        brandContentToggle: commercialContent && brandedContent
       });
-      setStatus(`TikTok received the upload. Status: ${result.status || "PROCESSING"}`);
+      setStatus(`TikTok received the video URL. Status: ${result.status || "PROCESSING"}`);
       if (result.status === "PUBLISH_COMPLETE") {
         setStatus("Published — TikTok confirmed this video is live.");
         setNotice("TikTok confirmed the video was published.");
@@ -66,7 +99,7 @@ export function TikTokPublish({ item, call, setNotice }) {
           throw new Error(`TikTok reported ${nextStatus}. Check the Activity log before trying again.`);
         }
       }
-      setStatus("TikTok is still processing this video. Keep this panel open; NOVA has not sent a second upload.");
+      setStatus("TikTok is still processing this video. Keep this panel open; NOVA has not sent a second request.");
       setNotice("TikTok is still processing. Check the status here before retrying.");
     } catch (err) {
       setError(err.message || "TikTok publishing failed. Check the Activity log for details.");
@@ -75,21 +108,50 @@ export function TikTokPublish({ item, call, setNotice }) {
     } finally { setBusy(false); }
   };
 
+  const durationLimit = Number(creator?.max_video_post_duration_sec || 0);
+  const durationAllowed = durationLimit > 0 && videoDuration !== null && videoDuration <= durationLimit;
+  const canPublish = consent && musicConfirmed && !!privacy && !!title.trim() && durationAllowed
+    && (!commercialContent || yourBrand || brandedContent)
+    && !(privacy === "SELF_ONLY" && brandedContent) && !busy;
+
   return <>
     <button className="line" disabled={busy} onClick={review}>{busy ? "Loading TikTok…" : "Review & publish to TikTok"}</button>
     {open && creator && <div className="card">
       <h3>Review TikTok video</h3>
       <p>Account: @{creator.creator_username || creator.creator_nickname || "connected account"}</p>
-      <b>{item.title}</b><p>{item.caption}</p>
-      {item.status === "paused_quota" && <p className="line" role="alert">This video may be silent because narration hit its quota. You chose to publish it anyway; review it and confirm below.</p>}
+      <b>Video preview</b>
+      <p>{item.title}</p>
+      {previewUrl && <video controls playsInline preload="metadata" src={previewUrl} onLoadedMetadata={(event) => setVideoDuration(event.currentTarget.duration)} style={{ width: "100%", maxHeight: 360 }} />}
+      {videoDuration === null && <small>Loading video details… publishing unlocks after TikTok's duration limit can be checked.</small>}
+      {videoDuration !== null && durationLimit > 0 && videoDuration > durationLimit && <p role="alert">This video is {Math.ceil(videoDuration)} seconds; TikTok allows up to {durationLimit} seconds for this account. Replace it with a shorter video before publishing.</p>}
+      <label>Post title, caption and hashtags
+        <textarea rows={4} maxLength={2200} value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} />
+      </label>
       <label>Privacy setting
         <select value={privacy} disabled={busy} onChange={(event) => setPrivacy(event.target.value)}>
+          <option value="">Choose a privacy setting…</option>
           {creator.privacy_level_options.map((option) => <option key={option} value={option}>{option.replaceAll("_", " ")}</option>)}
         </select>
       </label>
-      <small className="line">TikTok's current account restrictions for comments, Duet and Stitch will be respected.</small>
-      <label className="row"><input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} /> I reviewed this video and caption and authorize NOVA to send it to TikTok with the selected privacy setting.</label>
-      <div className="row"><button className="go" disabled={!consent || !privacy || busy} onClick={publish}>{busy ? "Sending…" : "Confirm & publish"}</button><button disabled={busy} onClick={() => setOpen(false)}>Close</button></div>
+      <fieldset className="line">
+        <legend>Allow interactions (off by default)</legend>
+        <label><input type="checkbox" checked={allowComment} disabled={busy || !!creator.comment_disabled} onChange={(event) => setAllowComment(event.target.checked)} /> Allow comments</label>
+        <label><input type="checkbox" checked={allowDuet} disabled={busy || !!creator.duet_disabled} onChange={(event) => setAllowDuet(event.target.checked)} /> Allow Duet</label>
+        <label><input type="checkbox" checked={allowStitch} disabled={busy || !!creator.stitch_disabled} onChange={(event) => setAllowStitch(event.target.checked)} /> Allow Stitch</label>
+      </fieldset>
+      <fieldset className="line">
+        <legend>Commercial content disclosure</legend>
+        <label><input type="checkbox" checked={commercialContent} disabled={busy} onChange={(event) => { setCommercialContent(event.target.checked); if (!event.target.checked) { setYourBrand(false); setBrandedContent(false); } }} /> This post promotes myself, a brand, product or service</label>
+        {commercialContent && <>
+          <label><input type="checkbox" checked={yourBrand} disabled={busy} onChange={(event) => setYourBrand(event.target.checked)} /> Your brand / my own business</label>
+          <label><input type="checkbox" checked={brandedContent} disabled={busy || privacy === "SELF_ONLY"} onChange={(event) => setBrandedContent(event.target.checked)} /> Branded content / another brand</label>
+          {privacy === "SELF_ONLY" && <small>Branded content cannot use the private “Only me” setting. Choose a public/friends option if that disclosure applies.</small>}
+        </>}
+      </fieldset>
+      <label className="row"><input type="checkbox" checked={musicConfirmed} disabled={busy} onChange={(event) => setMusicConfirmed(event.target.checked)} /> By posting, I agree to TikTok's Music Usage Confirmation.</label>
+      <label className="row"><input type="checkbox" checked={consent} disabled={busy} onChange={(event) => setConsent(event.target.checked)} /> I reviewed this video and caption and authorize NOVA to send it to TikTok with the selected settings.</label>
+      <small>TikTok may take a few minutes to process the video after upload.</small>
+      <div className="row"><button className="go" disabled={!canPublish} onClick={publish}>{busy ? "Sending…" : "Confirm & publish"}</button><button disabled={busy} onClick={() => setOpen(false)}>Close</button></div>
       {status && <p className="line" role="status" aria-live="polite">{status}</p>}
       {error && <p className="line" role="alert">{error}</p>}
     </div>}

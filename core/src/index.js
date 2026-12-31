@@ -12,7 +12,7 @@ import { ensureConversationSchema, createConversation, addMessage, listConversat
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
 import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, initializeTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo, queryTikTokPublishStatus } from "./connectors/tiktok.js";
-import { saveMedia, getPublicInstagramMedia, getPublicVideo, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
+import { saveMedia, getPublicInstagramMedia, getPublicVideo, getTikTokVideoUrl, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { parseReminder } from "./reminders.js";
 import { memoryCommand, memoryContext } from "./memory.js";
@@ -86,6 +86,12 @@ app.get("/", (req, res) => res.send("NOVA core is alive"));
 app.get("/health", (req, res) => res.json({ ok: true, service: "nova-core" }));
 app.get("/media/public-video/:itemId", route(async (req, res) => {
   const { itemId } = req.params;
+  // TikTok URL-prefix ownership verification uses a one-time public signature file.
+  // Configure its exact filename and contents from TikTok's URL properties dialog.
+  if (process.env.TIKTOK_URL_VERIFICATION_FILE && itemId === process.env.TIKTOK_URL_VERIFICATION_FILE) {
+    if (!process.env.TIKTOK_URL_VERIFICATION_CONTENT) return res.status(503).type("text/plain").send("TikTok URL verification content is not configured.");
+    return res.type("text/plain").send(process.env.TIKTOK_URL_VERIFICATION_CONTENT);
+  }
   if (!verifyPublicMediaUrl(itemId, req.query.expires, req.query.signature)) return res.status(403).json({ error: "Invalid or expired media URL." });
   const media = await getPublicVideo(itemId);
   if (!media) return res.status(404).json({ error: "Post video not found." });
@@ -134,14 +140,31 @@ app.get("/api/platforms/tiktok/callback", route(async (req, res) => {
   res.redirect(303, dashboard ? dashboard.replace(/\/$/, "") + "/?tiktok=connected" : "/");
 }));
 app.post("/api/platforms/tiktok/creator-info", route(async (req, res) => res.json(await queryTikTokCreatorInfo())));
+app.post("/api/platforms/tiktok/preview/:id", route(async (req, res) => {
+  const url = await getTikTokVideoUrl(req.params.id);
+  if (!url) return res.status(404).json({ error: "This queue item has no attached video." });
+  res.json({ url });
+}));
 app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   const item = await queue.get(req.params.id);
   if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (item.status === "rendering_video") return res.status(409).json({ error: "NOVA Studio is still rendering this video. Wait until the MP4 is ready before publishing." });
   if (item.media?.type !== "video") return res.status(400).json({ error: "A completed video must be attached before TikTok publishing." });
-  const result = await publishTikTokVideo(item, req.body || {});
-  await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
-  res.status(result.uncertain ? 202 : 200).json(result);
+  try {
+    const result = await publishTikTokVideo(item, req.body || {});
+    await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
+    res.status(result.uncertain ? 202 : 200).json(result);
+  } catch (error) {
+    try {
+      await logEvent("tiktok_video_publish_failed", {
+        itemId: item.id,
+        statusCode: error.statusCode || 500,
+        tiktokCode: error.tiktokCode || null,
+        message: String(error.message || "TikTok publishing failed").slice(0, 500)
+      });
+    } catch {}
+    throw error;
+  }
 }));
 app.post("/api/platforms/tiktok/publish-status", route(async (req, res) => {
   const result = await queryTikTokPublishStatus(req.body?.publishId);
