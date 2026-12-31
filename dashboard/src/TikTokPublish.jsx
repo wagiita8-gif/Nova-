@@ -2,6 +2,10 @@ import { useState } from "react";
 
 export function TikTokPublish({ item, call, setNotice }) {
   const [open, setOpen] = useState(false);
+  const [draftConsent, setDraftConsent] = useState(false);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftStatus, setDraftStatus] = useState("");
+  const [draftError, setDraftError] = useState("");
   const [creator, setCreator] = useState(null);
   const [previewUrl, setPreviewUrl] = useState("");
   const [videoDuration, setVideoDuration] = useState(null);
@@ -36,6 +40,24 @@ export function TikTokPublish({ item, call, setNotice }) {
       setExistingError(err.message || "Could not retrieve TikTok publish status.");
     } finally {
       setCheckingExisting(false);
+    }
+  };
+
+  const sendDraftToInbox = async () => {
+    if (!draftConsent || draftBusy || item.tiktokDraft?.publishId) return;
+    setDraftBusy(true);
+    setDraftError("");
+    setDraftStatus("Sending the finished video to your TikTok inbox…");
+    try {
+      const result = await call(`/api/platforms/tiktok/upload-draft/${encodeURIComponent(item.id)}`, "POST", { consent: true });
+      setDraftStatus(result.note || `TikTok draft status: ${result.status || "PROCESSING"}`);
+      setNotice(result.note || "TikTok received the draft request.");
+    } catch (err) {
+      setDraftError(err.message || "Could not send the video to your TikTok inbox.");
+      setDraftStatus("");
+      setNotice(err.message || "TikTok inbox upload failed.");
+    } finally {
+      setDraftBusy(false);
     }
   };
 
@@ -152,6 +174,20 @@ export function TikTokPublish({ item, call, setNotice }) {
         {existingStatus.error_code && <p>Error code: {existingStatus.error_code}</p>}
         {existingStatus.publicaly_available_post_id && <p>Post ID: {existingStatus.publicaly_available_post_id}</p>}
       </div>}
+    </div>
+    <div className="card">
+      <h3>Send to TikTok inbox as a draft</h3>
+      <p><b>{item.title}</b></p>
+      <p>{item.caption}</p>
+      <p>NOVA can send the finished video to your TikTok inbox. You will receive an inbox notification and finish the caption, privacy and final publishing inside TikTok. This does not publish the video automatically.</p>
+      {item.tiktokDraft?.publishId
+        ? <p role="status">Draft request already submitted · {item.tiktokDraft.status || "Status unknown"} · NOVA will not send a duplicate.</p>
+        : <>
+            <label className="row"><input type="checkbox" checked={draftConsent} disabled={draftBusy} onChange={(event) => setDraftConsent(event.target.checked)} /> I reviewed this video and authorize NOVA to send it to my TikTok inbox as a draft. I will finish publishing in TikTok.</label>
+            <button className="go" disabled={!draftConsent || draftBusy} onClick={sendDraftToInbox}>{draftBusy ? "Sending draft…" : "Send video to TikTok inbox"}</button>
+          </>}
+      {draftStatus && <p role="status" aria-live="polite">{draftStatus}</p>}
+      {draftError && <p role="alert">{draftError}</p>}
     </div>
     <button className="line" disabled={busy} onClick={review}>{busy ? "Loading TikTok…" : "Review & publish to TikTok"}</button>
     {open && creator && <div className="card">
