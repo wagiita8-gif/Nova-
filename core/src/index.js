@@ -344,7 +344,7 @@ async function renderAutonomousFilm(idea) {
 setAutonomousLibrary(studioLibrary, studioVideos, undefined, renderAutonomousFilm);
 
 function quotaRetryAt(message) {
-  const match = String(message || "").match(/retry in\\s+(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?/i);
+  const match = String(message || "").match(/retry in\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i);
   if (match) {
     const seconds = (Number(match[1] || 0) * 3600) + (Number(match[2] || 0) * 60) + Number(match[3] || 0);
     if (seconds > 0) return new Date(Date.now() + Math.ceil(seconds * 1000)).toISOString();
