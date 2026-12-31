@@ -28,7 +28,7 @@ export function synthMusic(seconds, rate = 22050) {
 
 export const ffmpegArgs = ({ list, music, seconds, out }) => [
   "-y", "-f", "concat", "-safe", "0", "-i", list, ...(music ? ["-i", music] : []),
-  "-vf", "fps=15,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
+  "-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
   ...(music ? ["-c:a", "aac", "-b:a", "96k"] : []), "-t", String(seconds), "-movflags", "+faststart", out,
 ];
 
