@@ -167,7 +167,15 @@ app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   }
 }));
 app.post("/api/platforms/tiktok/publish-status", route(async (req, res) => {
-  const result = await queryTikTokPublishStatus(req.body?.publishId);
+  const publishId = String(req.body?.publishId || "");
+  const result = await queryTikTokPublishStatus(publishId);
+  await logEvent("tiktok_video_publish_status_checked", {
+    publishId,
+    status: result.status || "UNKNOWN",
+    failReason: String(result.fail_reason || "").slice(0, 1000) || null,
+    errorCode: result.error_code || null,
+    publicalyAvailablePostId: result.publicaly_available_post_id || null
+  });
   res.json(result);
 }));
 app.post("/api/pause", route(async (req, res) => { await logEvent("paused"); res.json(await setState({ paused: true })); }));
