@@ -98,7 +98,7 @@ export default function App() {
     refresh();
     // Idempotent server-side check: opening/reopening the dashboard fills any missing
     // slots for today without duplicating existing items or triggering publication.
-    call("/api/schedule/prepare", "POST", {}).then(() => setNotice("NOVA is preparing today’s content and media in the background.")).catch((error) => setNotice(error.message));
+    call("/api/schedule/prepare", "POST", {}).then(({ horizonDays = 2 }) => { const windowLabel = horizonDays === 1 ? "today" : horizonDays === 2 ? "today and tomorrow" : `the next ${horizonDays} days`; setNotice(`NOVA is checking the ${windowLabel} content buffer. Existing slots are kept; only missing content is created.`); }).catch((error) => setNotice(error.message));
     const t = setInterval(refresh, 10000);
     return () => clearInterval(t);
   }, []);
@@ -470,8 +470,8 @@ export default function App() {
         </div>
         <div className="create-strip"><div><span className="eyebrow">QUICK CREATE</span><b>What are we making today?</b><small>Give NOVA a topic. It will take it from idea to queue.</small></div><div className="create-input"><input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && generate()} placeholder="e.g. A 3-part story about…" /><button className="go" onClick={generate} disabled={busy}>{busy ? "Working…" : "✳ Generate"}</button></div></div>
         <div id="queue-items" className="queue-items">{queueFilter !== "all" && <p className="queue-filter-note">Showing {queueFilter === "attention" ? "content needing attention" : "published content"} · <button type="button" className="text-button" onClick={() => setQueueFilter("all")}>Show all</button></p>}{visibleQueue.map((i) => <div className="card" key={i.id}>
-          <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>
-          {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}
+          <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>\n          {i.scheduleSlot && <small className="line">Prepared for: {scheduleLabel(i, schedule.timezone)}</small>}\n          {i.contentType && <small className="line">Content format: {({ story_episode: "Story episode", useful_insight: "Useful insight", behind_the_scenes: "Behind the scenes", brand_demo: "Brand demonstration" })[i.contentType] || i.contentType}</small>}
+          {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}\n          {i.media?.type === "video" && i.media?.source === "nova-character-studio" && <small className="line">NOVA Studio animated video · Original audio included · {i.media.librarySaved ? "Saved in Studio Video Library" : "Studio library reference unavailable"}</small>}
           {(i.platforms || []).includes("tiktok") && i.status !== "rendering_video" && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
           {i.reviewNote && <small className="line">{i.reviewNote}</small>}
           {(i.platforms || []).some((p) => ["instagram", "tiktok"].includes(p)) ? <>
