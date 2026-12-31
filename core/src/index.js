@@ -7,7 +7,7 @@ import { queue } from "./queue.js";
 import { logEvent, readLog } from "./log.js";
 import { getState, setState } from "./state.js";
 import { platforms } from "./platforms/index.js";
-import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow, setPausedQuotaRetryHandler } from "./scheduler.js";
+import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectItem, getJobsForItem, ensureSchedulerSchema, startScheduler, setAutonomousLibrary, prepareContentNow, getContentHorizonDays, setPausedQuotaRetryHandler } from "./scheduler.js";
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
@@ -112,7 +112,7 @@ app.get("/api/status", route(async (req, res) => res.json(await getState())));
 app.post("/api/schedule/prepare", aiLimit, (req, res) => {
   // Return promptly; native film rendering can take several minutes.
   prepareContentNow().then(() => retryPausedQuotaItems()).catch((error) => logEvent("dashboard_content_prepare_failed", { error: error.message }).catch(() => {}));
-  res.status(202).json({ status: "started" });
+  res.status(202).json({ status: "started", horizonDays: getContentHorizonDays() });
 });
 app.get("/api/platforms", route(async (req, res) => {
   const details = Object.fromEntries(Object.entries(platforms).map(([name, adapter]) => [name, {
@@ -334,7 +334,7 @@ async function renderAutonomousFilm(idea) {
     const status = (await studioVideos.list("owner")).find((entry) => entry.id === job.id);
     if (status?.status === "ready") {
       if (storyEpisode) await studioStory.setEpisodeStatus(storyEpisode.id, "produced");
-      return await studioVideos.file(job.id, "owner");
+      return { ...(await studioVideos.file(job.id, "owner")), studioVideoId: job.id, studioFilmId: saved.id, audioIncluded: true };
     }
     if (status?.status === "failed") throw new Error(status.error || "Character animation render failed.");
     await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -370,7 +370,7 @@ async function createNativeQueueVideo(itemId) {
     const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(item.title || "nova-story").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
     const stored = await consumeVideoUpload(upload.uploadId, itemId);
     let updated = await queue.update(itemId, {
-      media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size },
+      media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size, source: "nova-character-studio", studioVideoId: rendered.studioVideoId || null, studioFilmId: rendered.studioFilmId || item.studioFilmId || null, audioIncluded: rendered.audioIncluded === true, librarySaved: !!rendered.studioVideoId },
       status: "pending", approved: false, reviewNote: "Native Studio animation is ready. Review the finished video before approving or confirming publication.",
     });
     await logEvent("native_studio_video_attached_to_queue", { itemId, bytes: stored.size, filename: stored.filename });

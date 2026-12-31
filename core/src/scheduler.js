@@ -122,7 +122,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
       if (!data.length) throw new Error("The rendered video was empty.");
       const upload = await saveVideoUpload({ mimeType: "video/mp4", filename: `${String(idea.title || "nova-post").replace(/[^a-z0-9-_]+/gi, "-").slice(0, 60)}.mp4`, data });
       const stored = await consumeVideoUpload(upload.uploadId, item.id);
-      await queue.update(item.id, { media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size } });
+      await queue.update(item.id, { media: { type: "video", mimeType: stored.mimeType, filename: stored.filename, size: stored.size, source: videoSource, studioVideoId: video.studioVideoId || null, studioFilmId: video.studioFilmId || null, audioIncluded: video.audioIncluded === true, librarySaved: !!video.studioVideoId } });
       await logEvent("autonomous_library_video_attached", { itemId: item.id, assetId: nativeAsset?.id || null, platform, source: videoSource });
       return true;
     }
@@ -219,6 +219,11 @@ let preparingContent = false;
 let pausedQuotaRetryHandler = null;
 export function setPausedQuotaRetryHandler(handler) { pausedQuotaRetryHandler = typeof handler === "function" ? handler : null; }
 /** Owner dashboard wake-up: prepare the content buffer only; never publishes due jobs. */
+export function getContentHorizonDays() {
+  const configured = Number.parseInt(process.env.NOVA_CONTENT_HORIZON_DAYS || "2", 10);
+  return Number.isFinite(configured) ? Math.max(1, Math.min(14, configured)) : 2;
+}
+
 export async function prepareContentNow() {
   if (preparingContent) return { status: "already_running" };
   preparingContent = true;
@@ -235,9 +240,8 @@ async function prepareContentHorizon() {
   const state = await getState();
   // Pause stops external publishing, not preparation of the rolling content buffer.
   const settings = await getScheduleSettings();
-  // Keep the default modest for free-tier AI quotas; operators can choose 1–14 days explicitly.
-  const configuredHorizon = Number.parseInt(process.env.NOVA_CONTENT_HORIZON_DAYS || "3", 10);
-  const horizonDays = Number.isFinite(configuredHorizon) ? Math.max(1, Math.min(14, configuredHorizon)) : 3;
+  // Owner-selected rolling buffer: two local calendar days by default (today + tomorrow).
+  const horizonDays = getContentHorizonDays();
   const today = DateTime.now().setZone(settings.timezone).startOf("day");
   for (let offset = 0; offset < horizonDays; offset++) {
     const targetDate = today.plus({ days: offset });
@@ -290,7 +294,7 @@ async function prepareContentHorizon() {
             // Recover an already-rendered MP4 after a restart; never substitute a poster or slideshow.
             let existingVideo = await getVideoMedia(item.id);
             if (existingVideo) {
-              await queue.update(item.id, { media: { type: "video", mimeType: existingVideo.mimeType, filename: existingVideo.filename, size: existingVideo.data.length } });
+              await queue.update(item.id, { media: { ...(item.media || {}), type: "video", mimeType: existingVideo.mimeType, filename: existingVideo.filename, size: existingVideo.data.length } });
               mediaAttached = true;
             } else {
               // Clear stale image/video metadata and storage before retrying Studio rendering.
