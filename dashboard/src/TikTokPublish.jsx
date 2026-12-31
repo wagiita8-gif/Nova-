@@ -18,6 +18,26 @@ export function TikTokPublish({ item, call, setNotice }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [existingPublishId, setExistingPublishId] = useState("");
+  const [existingStatus, setExistingStatus] = useState(null);
+  const [checkingExisting, setCheckingExisting] = useState(false);
+  const [existingError, setExistingError] = useState("");
+
+  const checkExistingPublish = async () => {
+    const publishId = existingPublishId.trim();
+    if (!publishId || checkingExisting) return;
+    setCheckingExisting(true);
+    setExistingError("");
+    setExistingStatus(null);
+    try {
+      const result = await call("/api/platforms/tiktok/publish-status", "POST", { publishId });
+      setExistingStatus(result);
+    } catch (err) {
+      setExistingError(err.message || "Could not retrieve TikTok publish status.");
+    } finally {
+      setCheckingExisting(false);
+    }
+  };
 
   const review = async () => {
     setBusy(true);
@@ -116,6 +136,23 @@ export function TikTokPublish({ item, call, setNotice }) {
     && !(privacy === "SELF_ONLY" && brandedContent) && !busy;
 
   return <>
+    <div className="card">
+      <h3>Check an existing TikTok attempt</h3>
+      <p>Enter a publish ID from an earlier attempt. This checks TikTok's status only; it does not upload or publish again.</p>
+      <label> TikTok publish ID
+        <input value={existingPublishId} onChange={(event) => setExistingPublishId(event.target.value)} placeholder="v_pub_url~v2-…" disabled={checkingExisting} />
+      </label>
+      <button className="line" disabled={!existingPublishId.trim() || checkingExisting} onClick={checkExistingPublish}>
+        {checkingExisting ? "Checking TikTok…" : "Check status only"}
+      </button>
+      {existingError && <p role="alert">{existingError}</p>}
+      {existingStatus && <div className="line" role="status">
+        <b>Status: {existingStatus.status || "Unknown"}</b>
+        {existingStatus.fail_reason && <p>Failure reason: {existingStatus.fail_reason}</p>}
+        {existingStatus.error_code && <p>Error code: {existingStatus.error_code}</p>}
+        {existingStatus.publicaly_available_post_id && <p>Post ID: {existingStatus.publicaly_available_post_id}</p>}
+      </div>}
+    </div>
     <button className="line" disabled={busy} onClick={review}>{busy ? "Loading TikTok…" : "Review & publish to TikTok"}</button>
     {open && creator && <div className="card">
       <h3>Review TikTok video</h3>
