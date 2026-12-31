@@ -5,6 +5,20 @@ import { Studio } from "./Studio.jsx";
 import { TikTokConnect } from "./TikTokConnect.jsx";
 import { TikTokPublish } from "./TikTokPublish.jsx";
 
+const formatScheduleLabel = (item, timezone = "Africa/Nairobi") => {
+  const slot = item?.scheduleSlot;
+  const raw = item?.scheduledFor
+    || (typeof slot === "string" ? slot : slot?.scheduledFor || slot?.scheduled_at || slot?.datetime || slot?.dateTime);
+  if (!raw) return typeof slot === "object" ? [slot?.date, slot?.time].filter(Boolean).join(" · ") || "Time not specified" : "Time not specified";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return String(raw);
+  try {
+    return new Intl.DateTimeFormat("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: timezone }).format(date);
+  } catch {
+    return date.toLocaleString();
+  }
+};
+
 const API = import.meta.env.VITE_API || "http://localhost:3001";
 export const call = async (path, method = "GET", body) => {
   const key = sessionStorage.getItem("nova_api_key") || localStorage.getItem("nova_token") || "";
@@ -470,7 +484,7 @@ export default function App() {
         </div>
         <div className="create-strip"><div><span className="eyebrow">QUICK CREATE</span><b>What are we making today?</b><small>Give NOVA a topic. It will take it from idea to queue.</small></div><div className="create-input"><input value={topic} onChange={(e) => setTopic(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !busy && generate()} placeholder="e.g. A 3-part story about…" /><button className="go" onClick={generate} disabled={busy}>{busy ? "Working…" : "✳ Generate"}</button></div></div>
         <div id="queue-items" className="queue-items">{queueFilter !== "all" && <p className="queue-filter-note">Showing {queueFilter === "attention" ? "content needing attention" : "published content"} · <button type="button" className="text-button" onClick={() => setQueueFilter("all")}>Show all</button></p>}{visibleQueue.map((i) => <div className="card" key={i.id}>
-          <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>\n          {i.scheduleSlot && <small className="line">Prepared for: {scheduleLabel(i, schedule.timezone)}</small>}\n          {i.contentType && <small className="line">Content format: {({ story_episode: "Story episode", useful_insight: "Useful insight", behind_the_scenes: "Behind the scenes", brand_demo: "Brand demonstration" })[i.contentType] || i.contentType}</small>}
+          <b>{i.title}</b><p>{i.caption}</p><small>{(i.hashtags || []).join(" ")} · {i.status}</small>\n          {i.scheduleSlot && <small className="line">Prepared for: {formatScheduleLabel(i, schedule.timezone)}</small>}\n          {i.contentType && <small className="line">Content format: {({ story_episode: "Story episode", useful_insight: "Useful insight", behind_the_scenes: "Behind the scenes", brand_demo: "Brand demonstration" })[i.contentType] || i.contentType}</small>}
           {i.media && <small className="line">{i.media.type === "video" ? "Video attached" : "Image attached"} · {i.media.mimeType || i.media.type || "media"}</small>}\n          {i.media?.type === "video" && i.media?.source === "nova-character-studio" && <small className="line">NOVA Studio animated video · Original audio included · {i.media.librarySaved ? "Saved in Studio Video Library" : "Studio library reference unavailable"}</small>}
           {(i.platforms || []).includes("tiktok") && i.status !== "rendering_video" && i.media?.type === "video" && platforms.tiktok?.enabled && <TikTokPublish item={i} call={call} setNotice={setNotice} />}
           {i.reviewNote && <small className="line">{i.reviewNote}</small>}
