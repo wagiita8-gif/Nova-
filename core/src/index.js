@@ -150,8 +150,31 @@ app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
   if (!item) return res.status(404).json({ error: "Queue item not found" });
   if (item.status === "rendering_video") return res.status(409).json({ error: "NOVA Studio is still rendering this video. Wait until the MP4 is ready before publishing." });
   if (item.media?.type !== "video") return res.status(400).json({ error: "A completed video must be attached before TikTok publishing." });
+  if (item.tiktokPublish?.publishId) {
+    return res.status(409).json({
+      error: "NOVA already submitted this TikTok post and will not send a duplicate. Check the saved publish status first.",
+      publishId: item.tiktokPublish.publishId,
+      status: item.tiktokPublish.status || "UNKNOWN"
+    });
+  }
   try {
-    const result = await publishTikTokVideo(item, req.body || {});
+    const result = await publishTikTokVideo(item, {
+      ...(req.body || {}),
+      onAccepted: async (publishId) => {
+        await queue.update(item.id, {
+          tiktokPublish: { publishId, status: "PROCESSING", submittedAt: new Date().toISOString(), mode: "direct_post", uncertain: true }
+        });
+      }
+    });
+    await queue.update(item.id, {
+      tiktokPublish: {
+        publishId: result.publishId,
+        status: result.status,
+        submittedAt: item.tiktokPublish?.submittedAt || new Date().toISOString(),
+        mode: "direct_post",
+        uncertain: !!result.uncertain
+      }
+    });
     await logEvent("tiktok_video_publish_requested", { itemId: item.id, publishId: result.publishId, status: result.status });
     res.status(result.uncertain ? 202 : 200).json(result);
   } catch (error) {
