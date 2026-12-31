@@ -42,7 +42,7 @@ function isProviderQuotaError(error) {
 
 function providerRetryAt(error) {
   const message = String(error?.message || error);
-  const match = message.match(/retry(?:\\s+in|\\s+after)\\s+(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?/i);
+  const match = message.match(/retry(?:\s+in|\s+after)\s+(?:(\d+)h)?(?:(\d+)m)?(?:(\d+(?:\.\d+)?)s)?/i);
   const seconds = match ? Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0) : 0;
   return new Date(Date.now() + Math.max(60 * 60, seconds) * 1000).toISOString();
 }
