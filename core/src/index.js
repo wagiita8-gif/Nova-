@@ -349,10 +349,10 @@ function quotaRetryAt(message) {
     const seconds = (Number(match[1] || 0) * 3600) + (Number(match[2] || 0) * 60) + Number(match[3] || 0);
     if (seconds > 0) return new Date(Date.now() + Math.ceil(seconds * 1000)).toISOString();
   }
-  return new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  return new Date(Date.now() + 60 * 60 * 1000).toISOString();
 }
 function isProviderQuotaError(error) {
-  return /quota exceeded|free.?tier.*limit|rate.?limit|429|generate_content_free_tier_requests/i.test(String(error?.message || error));
+  return /quota exceeded|free.?tier.*limit|rate.?limit|429|high demand|too many requests|resource exhausted|temporarily unavailable|generate_content_free_tier_requests/i.test(String(error?.message || error));
 }
 async function createNativeQueueVideo(itemId) {
   const item = await queue.get(itemId);
@@ -383,6 +383,9 @@ async function createNativeQueueVideo(itemId) {
         updated = await queue.get(itemId);
       }
     }
+    if (updated.scheduleSlot) {
+      await dbQuery("update nova_schedule_slots set status=$2,item_id=$3,updated_at=now() where slot_key=$1", [updated.scheduleSlot, updated.status, itemId]);
+    }
     return updated;
   } catch (error) {
     const message = String(error.message || error);
@@ -403,10 +406,10 @@ async function createNativeQueueVideo(itemId) {
 }
 async function retryPausedQuotaItems() {
   const now = Date.now();
-  const due = (await queue.all()).filter((item) => item.status === "paused_quota" && item.retryAfter && Date.parse(item.retryAfter) <= now && item.studioFilmId);
+  const due = (await queue.all()).filter((item) => item.status === "paused_quota" && item.retryAfter && Date.parse(item.retryAfter) <= now);
   for (const item of due) {
     const claimed = await queue.update(item.id, { status: "rendering_video", retryAttemptCount: Number(item.retryAttemptCount || 0) + 1, approved: false,
-      reviewNote: "The narration cooldown has passed. NOVA is retrying audio on the saved film; it will not regenerate the story or animation plan." });
+      reviewNote: item.studioFilmId ? "The narration cooldown has passed. NOVA is retrying audio on the saved film; it will not regenerate the story or animation plan." : "The provider cooldown has passed. NOVA is retrying the unfinished video preparation." });
     if (claimed?.status === "rendering_video") {
       createNativeQueueVideo(item.id).catch((error) => logEvent("quota_retry_failed", { itemId: item.id, error: String(error.message || error).slice(0, 300) }).catch(() => {}));
     }
