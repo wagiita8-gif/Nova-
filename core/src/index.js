@@ -265,7 +265,7 @@ function autonomousStoryFilmPrompt(bible, episode) {
     `Scene ${i + 1} (${scene.durationSec}s, ${scene.setting}): ${scene.summary}\n${scene.lines.map((line) => `${line.character}: ${line.text}`).join("\n")}`
   ).join("\n\n");
   return `Create a voiced, animated 9:16 episode of the established fictional series "${bible.series.title}". Episode ${episode.number}: "${episode.title}". Premise: ${bible.series.premise}. Tone: ${bible.series.tone}. Visual style: ${bible.series.styleGuide}.
-This is a continuing story, NOT an advertisement. Preserve the exact recurring character identities, names, appearances and personalities below; do not invent replacement cast members. The cast members in this episode must all appear and speak. Use the provided scene progression and dialogue as the source of truth; preserve the story beats and dialogue faithfully while adapting timing to the animation engine. Show expressive acting, movement, reactions, visual storytelling and clear scene transitions. Keep the ending consistent with the episode's resolution or cliffhanger.
+This is a continuing story, NOT an advertisement. Preserve the exact recurring character identities, names, appearances and personalities below; do not invent replacement cast members. The cast members in this episode must all appear and speak. Every dialogue line belongs to the named character and must be delivered in that character's own consistent, distinct voice; do not merge character lines into a narrator track. Use an off-screen narrator only when the saved script explicitly contains a Narrator character. Use the provided scene progression and dialogue as the source of truth; preserve the story beats and dialogue faithfully while adapting timing to the animation engine. Show expressive acting, movement, reactions, visual storytelling and clear scene transitions. Keep the ending consistent with the episode's resolution or cliffhanger.
 RECURRING CAST:
 ${castBrief}
 EPISODE SCRIPT:
@@ -299,7 +299,7 @@ async function renderAutonomousFilm(idea) {
       : contentType === "behind_the_scenes"
         ? "Create an honest, character-led behind-the-scenes explanation of the stated NOVA workflow. Show the steps visually; do not invent access, integrations, or completed work."
         : "Create a useful, entertaining mini-explainer with recurring fruit characters. Teach one clear idea through a tiny story, not a sales pitch.";
-    prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction} Use a strong first-second hook, 2 to 4 connected scenes, expressive character acting, distinct dialogue voices, meaningful visual action and a memorable ending. Do not make every scene a NOVA advertisement. Keep it under 40 seconds and family-friendly.`;
+    prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction} Use a strong first-second hook, 2 to 4 connected scenes, expressive character acting, distinct dialogue voices assigned consistently to each speaking character, meaningful visual action and a memorable ending. Every on-screen character speaks their own dialogue; narration is optional and must never replace character dialogue. Do not make every scene a NOVA advertisement. Keep it under 40 seconds and family-friendly.`;
   }
 
   let saved;
