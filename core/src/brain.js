@@ -68,7 +68,7 @@ export function platformContentBrief(platform = "facebook") {
   const briefs = {
     facebook: "Facebook Page: conversational, community-oriented storytelling; useful context, relatable examples, clear discussion prompts. Use a strong feed image when one is available; video is also suitable.",
     instagram: "Instagram: video-only Reels in this NOVA build. Write a concise, emotionally clear caption with a strong hook, readable line breaks and selective hashtags. The autonomous pipeline creates a native Studio MP4 Reel; never plan an image-only Instagram post.",
-    tiktok: "TikTok: short-form video-first concept, immediate hook, spoken/on-screen narration plan and concise caption. Do not pretend a static image is a video; this platform remains unavailable until its publishing adapter is connected.",
+    tiktok: "TikTok: short-form video-first concept, immediate hook, spoken/on-screen narration plan and concise caption. Do not pretend a static image is a video. TikTok publishing requires a fresh creator/privacy review and explicit per-post confirmation.",
     youtube: "YouTube: video-first title/description, clear viewer value and an actual video asset. Do not treat a still image as an uploadable video; this platform remains unavailable until its publishing adapter is connected.",
     github: "GitHub: developer-facing repository updates, changelogs, release notes, build logs and useful technical explanations—not generic social promotion. NEVER attach or publish a standalone decorative image. Visual media is allowed only as a narrated video or a video with an appropriate music track; otherwise use text/Markdown only. GitHub publishing is not connected in this build.",
   };
