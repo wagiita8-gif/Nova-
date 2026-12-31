@@ -20,7 +20,7 @@ export function parseTrendRss(xml, source, limit = 8) {
     const block = match[1];
     const read = (tag) => decodeXml(block.match(new RegExp(`<(?:[\\w.-]+:)?${tag}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${tag}\\s*>`, "i"))?.[1] || "");
     const title = read("title");
-    const description = read("description");
+    const description = read("description") || read("content") || read("summary");
     const traffic = read("approx_traffic");
     if (title) items.push({ title: title.slice(0, 180), description: description.slice(0, 260), traffic: traffic.slice(0, 40), source });
     if (items.length >= limit) break;
