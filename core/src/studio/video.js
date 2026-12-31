@@ -128,10 +128,55 @@ export function createVideos({ db, library, sharp, resolveFfmpeg, isVerified, da
         return { id, status: "rendering" };
       } catch (e) { busy = false; throw e; }
     },
+    async repairExisting(uid = "owner") {
+      await ensure();
+      if (!(await isVerified())) throw httpError(400, "Run the FFmpeg self-test in Studio > Overview first.");
+      if (busy) throw httpError(409, "A video render or repair is already running.");
+      const ffmpeg = await resolveFfmpeg();
+      if (!ffmpeg) throw httpError(500, "FFmpeg was not found.");
+      const rows = await db.query("select id,data from nova_videos where owner_id=$1 and status='ready' and data is not null order by created_at asc", [uid]);
+      if (!rows.rowCount) return { status: "complete", total: 0, repaired: 0, failed: 0 };
+      busy = true;
+      await db.query("update nova_videos set status='repairing',error=null where owner_id=$1 and status='ready' and data is not null", [uid]);
+      (async () => {
+        try {
+          for (const row of rows.rows) {
+            const dir = await fs.mkdtemp(path.join(os.tmpdir(), "nova-video-repair-"));
+            try {
+              const input = path.join(dir, "original.mp4"), output = path.join(dir, "repaired.mp4");
+              await fs.writeFile(input, Buffer.from(row.data));
+              await new Promise((resolve, reject) => {
+                const child = spawn(ffmpeg.path, [
+                  "-y", "-i", input, "-map", "0:v:0", "-map", "0:a?",
+                  "-vf", "fps=30,format=yuv420p", "-r", "30", "-fps_mode", "cfr",
+                  "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
+                  "-c:a", "aac", "-b:a", "128k", "-ar", "44100",
+                  "-movflags", "+faststart", output
+                ], { stdio: ["ignore", "ignore", "pipe"], timeout: 900000 });
+                let log = "";
+                child.stderr.on("data", (d) => { log = (log + d).slice(-500); });
+                child.on("error", reject);
+                child.on("close", (code) => code === 0 ? resolve() : reject(new Error(`FFmpeg failed (${code}): ${log}`)));
+              });
+              const repaired = await fs.readFile(output);
+              if (repaired.length < 1024) throw new Error("Re-encoded MP4 is unexpectedly small.");
+              // Replace the library copy only after the complete new MP4 exists.
+              await db.query("update nova_videos set data=$2,status='ready',error=null,meta=coalesce(meta,'{}'::jsonb) || jsonb_build_object('frameRateRepair','30fps-cfr','frameRateRepairedAt',now()) where id=$1", [row.id, repaired]);
+            } catch (e) {
+              await db.query("update nova_videos set status='ready',error=$2 where id=$1", [row.id, String(e.message || e).slice(0, 500)]);
+            } finally {
+              await fs.rm(dir, { recursive: true, force: true });
+            }
+          }
+        } finally { busy = false; }
+      })().catch(() => { busy = false; });
+      return { status: "repairing", total: rows.rowCount };
+    },
     async list(uid = "owner") {
       await ensure();
       // A server restart kills a render: don't leave it "rendering" forever.
       await db.query("update nova_videos set status='failed', error='Interrupted by a server restart' where status='rendering' and created_at < now() - interval '20 minutes'");
+      await db.query("update nova_videos set status='ready', error='Repair interrupted; original video preserved. You can retry repair.' where status='repairing' and created_at < now() - interval '20 minutes'");
       return (await db.query("select id,title,status,error,seconds,created_at from nova_videos where owner_id=$1 order by created_at desc limit 10", [uid])).rows.map((v) => ({ ...v, progress: progress.get(v.id) }));
     },
     async file(id, uid = "owner") {
