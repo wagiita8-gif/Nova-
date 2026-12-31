@@ -55,6 +55,17 @@ function imageRelevance(asset, idea) {
   return unique.reduce((score, word) => score + (source.includes(word) ? 1 : 0), 0);
 }
 
+async function shouldRenderFacebookVideo(idea) {
+  if (idea.contentType !== "story_episode") return false;
+  const cutoff = Date.now() - 4 * 24 * 60 * 60 * 1000;
+  return !(await queue.all()).some((item) =>
+    item.id !== idea.id &&
+    (item.platforms || []).includes("facebook") &&
+    item.media?.type === "video" &&
+    Date.parse(item.created || item.scheduledFor || "") >= cutoff
+  );
+}
+
 async function attachRelevantLibraryMedia(item, platform, idea) {
   if (!autonomousLibrary || !["facebook", "instagram", "tiktok"].includes(platform)) return false;
   const assets = await autonomousLibrary.listAssets({ status: "approved", limit: 100 });
@@ -94,7 +105,8 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
 
   // Native Studio animation is always attempted first. Slideshow assembly is
   // permitted only on platforms where it is an acceptable substitute.
-  if ((nativeAsset || ["instagram", "tiktok"].includes(platform)) && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
+  const facebookVideoAllowed = platform !== "facebook" || await shouldRenderFacebookVideo(idea);
+  if ((nativeAsset || ["instagram", "tiktok"].includes(platform)) && facebookVideoAllowed && process.env.NOVA_AUTONOMOUS_VIDEO_ENABLED !== "false") {
     let video = null;
     let videoSource = null;
     if (autonomousFilmRenderer) {
