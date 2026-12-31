@@ -11,7 +11,7 @@ import { getScheduleSettings, setScheduleSettings, approveAndSchedule, rejectIte
 import { ensureConversationSchema, createConversation, addMessage, listConversations, getMessages, importConversation, findConversation, deleteConversation } from "./conversations.js";
 import { ingestWebhook, sendWhatsAppText, whatsappEnabled } from "./connectors/whatsapp.js";
 import { verifyWebhook } from "./connectors/whatsapp-utils.js";
-import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, initializeTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo, queryTikTokPublishStatus } from "./connectors/tiktok.js";
+import { beginTikTokOAuth, completeTikTokOAuth, getTikTokConnection, initializeTikTokConnection, queryTikTokCreatorInfo, publishTikTokVideo, uploadTikTokDraft, queryTikTokPublishStatus } from "./connectors/tiktok.js";
 import { saveMedia, getPublicInstagramMedia, getPublicVideo, getTikTokVideoUrl, saveVideoUpload, hasVideoUpload, consumeVideoUpload, copyVideoMedia, copyMedia, deleteMedia } from "./media.js";
 import { createComposer } from "./composer.js";
 import { parseReminder } from "./reminders.js";
@@ -162,6 +162,34 @@ app.post("/api/platforms/tiktok/publish/:id", route(async (req, res) => {
         tiktokCode: error.tiktokCode || null,
         message: String(error.message || "TikTok publishing failed").slice(0, 500)
       });
+    } catch {}
+    throw error;
+  }
+}));
+app.post("/api/platforms/tiktok/upload-draft/:id", route(async (req, res) => {
+  const item = await queue.get(req.params.id);
+  if (!item) return res.status(404).json({ error: "Queue item not found" });
+  if (item.status === "rendering_video") return res.status(409).json({ error: "NOVA Studio is still rendering this video. Wait until the MP4 is ready." });
+  if (item.media?.type !== "video") return res.status(400).json({ error: "A completed video must be attached before sending a TikTok inbox draft." });
+  if (req.body?.consent !== true) return res.status(400).json({ error: "Explicit confirmation is required before sending this video to TikTok." });
+  if (item.tiktokDraft?.publishId) {
+    return res.json({ ok: true, alreadySubmitted: true, ...item.tiktokDraft, note: "NOVA already sent this draft request. Check TikTok inbox; no duplicate was sent." });
+  }
+  try {
+    const result = await uploadTikTokDraft(item, { consent: true });
+    const draft = {
+      publishId: result.publishId,
+      status: result.status,
+      submittedAt: new Date().toISOString(),
+      mode: "inbox",
+      uncertain: !!result.uncertain
+    };
+    await queue.update(item.id, { tiktokDraft: draft, reviewNote: result.note });
+    await logEvent("tiktok_inbox_draft_submitted", { itemId: item.id, publishId: result.publishId, status: result.status });
+    res.status(result.uncertain ? 202 : 200).json(result);
+  } catch (error) {
+    try {
+      await logEvent("tiktok_inbox_draft_failed", { itemId: item.id, tiktokCode: error.tiktokCode || null, message: String(error.message || "TikTok inbox upload failed").slice(0, 500) });
     } catch {}
     throw error;
   }
