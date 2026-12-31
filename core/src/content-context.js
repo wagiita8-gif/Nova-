@@ -16,8 +16,8 @@ function decodeXml(value = "") {
 
 export function parseTrendRss(xml, source, limit = 8) {
   const items = [];
-  for (const match of String(xml || "").matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
-    const block = match[1];
+  for (const match of String(xml || "").matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    const block = match[2];
     const read = (tag) => decodeXml(block.match(new RegExp(`<(?:[\\w.-]+:)?${tag}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w.-]+:)?${tag}\\s*>`, "i"))?.[1] || "");
     const title = read("title");
     const description = read("description") || read("content") || read("summary");
