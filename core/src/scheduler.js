@@ -36,6 +36,17 @@ export function shouldUseSlideshowFallback(platform) {
   return !["instagram", "tiktok"].includes(platform);
 }
 
+function isProviderQuotaError(error) {
+  return /quota|rate.?limit|429|high demand|too many requests|resource exhausted|temporarily unavailable|free.?tier.*limit/i.test(String(error?.message || error));
+}
+
+function providerRetryAt(error) {
+  const message = String(error?.message || error);
+  const match = message.match(/retry(?:\\s+in|\\s+after)\\s+(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+(?:\\.\\d+)?)s)?/i);
+  const seconds = match ? Number(match[1] || 0) * 3600 + Number(match[2] || 0) * 60 + Number(match[3] || 0) : 0;
+  return new Date(Date.now() + Math.max(60 * 60, seconds) * 1000).toISOString();
+}
+
 function imageRelevance(asset, idea) {
   const source = `${asset.title || ""} ${asset.prompt || ""}`.toLowerCase();
   const words = `${idea.title || ""} ${idea.caption || ""} ${idea.imagePrompt || ""}`.toLowerCase()
@@ -92,6 +103,7 @@ async function attachRelevantLibraryMedia(item, platform, idea) {
         if (video?.video) videoSource = "nova-character-studio";
       } catch (filmError) {
         await logEvent("autonomous_character_film_failed", { itemId: item.id, platform, error: filmError.message });
+        if (isProviderQuotaError(filmError)) throw filmError;
       }
     }
     if (!videoSource && autonomousVideos && shouldUseSlideshowFallback(platform)) {
@@ -262,6 +274,7 @@ async function prepareContentHorizon() {
         [slotKey, platform, targetDate.toISODate(), time]
       );
       if (!claimed.rowCount) continue;
+      let preparedItemId = null;
       try {
         const scheduledAt = targetDate.set({ hour: Number(time.slice(0,2)), minute: Number(time.slice(3,5)), second: 0, millisecond: 0 });
         // Do not create today's slot after its configured publish time has already passed.
@@ -284,6 +297,7 @@ async function prepareContentHorizon() {
             scheduleSlot: slotKey,
           });
         }
+        preparedItemId = item.id;
         // Persist the queue-item link before doing slow image/video rendering.
         await query("update nova_schedule_slots set item_id=$2,status='attaching_media',updated_at=now() where slot_key=$1", [slotKey, item.id]);
         let autoApproved = item.approved === true || !!state.autoApprove;
@@ -355,11 +369,26 @@ async function prepareContentHorizon() {
         if (autoApproved && mediaReady && platform !== "tiktok") await scheduleItem(item, platform, item.scheduledFor);
         await logEvent("autonomous_content_prepared", { id: item.id, platform, slotKey, autoApproved, nativeGraphicEngine: true });
       } catch (error) {
-        await query(
-          "update nova_schedule_slots set status=case when item_id is null then 'failed' else 'needs_review' end,attempts=attempts+1,updated_at=now() where slot_key=$1",
-          [slotKey]
-        );
-        await logEvent("autonomous_generation_failed", { platform, slotKey, error: error.message });
+        const currentItem = preparedItemId ? await queue.get(preparedItemId) : null;
+        if (currentItem && isProviderQuotaError(error)) {
+          const retryAfter = providerRetryAt(error);
+          await queue.update(currentItem.id, {
+            status: "paused_quota",
+            approved: false,
+            retryAfter,
+            reviewNote: currentItem.studioFilmId
+              ? `Narration provider is temporarily busy. NOVA saved the Studio film and will retry its audio after ${retryAfter}; no silent video will be published.`
+              : `Creative provider is temporarily busy. NOVA will retry this video after ${retryAfter}; no incomplete video will be published.`,
+          });
+          await query("update nova_schedule_slots set status='paused_quota',item_id=$2,updated_at=now() where slot_key=$1", [slotKey, currentItem.id]);
+          await logEvent("autonomous_video_paused_quota", { itemId: currentItem.id, platform, slotKey, retryAfter, studioFilmId: currentItem.studioFilmId || null });
+        } else {
+          await query(
+            "update nova_schedule_slots set status=case when item_id is null then 'failed' else 'needs_review' end,attempts=attempts+1,updated_at=now() where slot_key=$1",
+            [slotKey]
+          );
+          await logEvent("autonomous_generation_failed", { platform, slotKey, error: error.message });
+        }
       }
       }
     }
