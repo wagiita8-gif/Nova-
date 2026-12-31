@@ -6,6 +6,7 @@ export function Videos({ call, setNotice, member }) {
   const [videos, setVideos] = useState([]);
   const [open, setOpen] = useState({});
   const [title, setTitle] = useState("");
+  const [repairBusy, setRepairBusy] = useState(false);
   const fail = (e) => setNotice(e.message);
   const formatCreatedAt = (value) => {
     if (!value) return "Creation time unavailable";
@@ -20,9 +21,20 @@ export function Videos({ call, setNotice, member }) {
   const refresh = () => call("/api/studio/videos").then(setVideos).catch(fail);
   useEffect(() => { if (!member) call("/api/studio/assets?status=approved").then(setImages).catch(fail); refresh(); }, []);
   const rendering = videos.some((v) => v.status === "rendering");
-  useEffect(() => { if (!rendering) return; const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [rendering]);
+  const repairing = videos.some((v) => v.status === "repairing");
+  const repairable = videos.some((v) => v.status === "ready");
+  useEffect(() => { if (!rendering && !repairing) return; const t = setInterval(refresh, 5000); return () => clearInterval(t); }, [rendering, repairing]);
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(0, 8)));
   const make = () => call("/api/studio/videos", "POST", { assetIds: picked, title }).then(() => { setPicked([]); setTitle(""); refresh(); }).catch(fail);
+  const repairExisting = async () => {
+    setRepairBusy(true);
+    try {
+      const result = await call("/api/studio/videos/repair-frame-rate", "POST", {});
+      setNotice(result.status === "complete" ? "All existing library videos are already repaired or there are none to repair." : `Repair started for ${result.total} existing library videos. NOVA will update each one as it finishes.`);
+      refresh();
+    } catch (e) { fail(e); }
+    finally { setRepairBusy(false); }
+  };
   const watch = (id) => call(`/api/studio/videos/${id}`).then((r) => setOpen((o) => ({ ...o, [id]: r.video }))).catch(fail);
   return (
     <div className="video-library">
@@ -41,7 +53,7 @@ export function Videos({ call, setNotice, member }) {
       </section>}
       <div className="video-library-heading video-library-list-heading">
         <div><span className="eyebrow">YOUR STUDIO</span><h3>Video library</h3><p>Rendered videos and their current status.</p></div>
-        <span className="video-count">{videos.length} {videos.length === 1 ? "video" : "videos"}</span>
+        <div className="video-card-actions"><span className="video-count">{videos.length} {videos.length === 1 ? "video" : "videos"}</span>{!member && <button type="button" disabled={!repairable || rendering || repairing || repairBusy} onClick={repairExisting}>{repairBusy || repairing ? "Repairing…" : "Repair existing videos · 30 FPS"}</button>}</div>
       </div>
       {videos.length ? <div className="video-library-grid">
         {videos.map((v) => <article className="card video-library-card" key={v.id}>
@@ -51,7 +63,7 @@ export function Videos({ call, setNotice, member }) {
           {open[v.id] ? <div className="video-library-player">
             <video className="studio-video-player" src={open[v.id]} controls playsInline preload="metadata" />
             <div className="video-card-actions"><a href={open[v.id]} download="nova-video.mp4">Download video</a><button type="button" onClick={() => setOpen((o) => { const next = { ...o }; delete next[v.id]; return next; })}>Close player</button></div>
-          </div> : v.status === "ready" ? <button type="button" className="video-watch-button" onClick={() => watch(v.id)}>Watch video</button> : <span className="video-pending-note">{v.status === "rendering" ? "NOVA is rendering this video…" : "This video is not ready to play yet."}</span>}
+          </div> : v.status === "ready" ? <button type="button" className="video-watch-button" onClick={() => watch(v.id)}>Watch video</button> : <span className="video-pending-note">{v.status === "rendering" ? "NOVA is rendering this video…" : v.status === "repairing" ? "NOVA is converting this existing video to constant 30 FPS…" : "This video is not ready to play yet."}</span>}
         </article>)}
       </div> : <p className="video-empty">No videos in the library yet.</p>}
     </div>
