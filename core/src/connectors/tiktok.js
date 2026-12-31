@@ -232,6 +232,44 @@ export async function publishTikTokVideo(item, options = {}) {
     uncertain: !["PUBLISH_COMPLETE"].includes(status.status)
   };
 }
+export async function uploadTikTokDraft(item, options = {}) {
+  if (options.consent !== true) throw Object.assign(new Error("Explicit confirmation is required before sending this video to the TikTok inbox."), { statusCode: 400 });
+  if (!item?.id) throw Object.assign(new Error("A valid NOVA queue item is required."), { statusCode: 400 });
+  const connection = await readConnection();
+  if (!connection) throw Object.assign(new Error("Connect a TikTok account to NOVA first."), { statusCode: 409 });
+  const scopes = String(connection.tokens.scope || "").split(",").filter(Boolean);
+  if (!scopes.includes("video.upload")) {
+    throw Object.assign(new Error("The connected TikTok account has not granted video.upload. Reconnect TikTok and approve the video upload permission before sending inbox drafts."), { statusCode: 403, tiktokCode: "scope_not_authorized" });
+  }
+  const videoUrl = await getTikTokVideoUrl(item.id);
+  if (!videoUrl) throw Object.assign(new Error("This queue item has no attached video."), { statusCode: 400 });
+  const token = await getTikTokAccessToken();
+  const init = await apiJson("/v2/post/publish/inbox/video/init/", token, {
+    source_info: { source: "PULL_FROM_URL", video_url: videoUrl }
+  });
+  if (!init.publish_id) throw new Error("TikTok did not return a publish ID for the inbox draft.");
+  try {
+    const status = await apiJson("/v2/post/publish/status/fetch/", token, { publish_id: init.publish_id });
+    return {
+      ok: ["SEND_TO_USER_INBOX", "PROCESSING_UPLOAD", "PROCESSING_DOWNLOAD"].includes(status.status),
+      publishId: init.publish_id,
+      status: status.status || "PROCESSING",
+      note: status.status === "SEND_TO_USER_INBOX"
+        ? "TikTok sent the draft to your inbox. Open TikTok to add or adjust its caption and finish publishing."
+        : "TikTok accepted the draft upload. NOVA will not send it again; check the status before retrying.",
+      uncertain: status.status !== "SEND_TO_USER_INBOX"
+    };
+  } catch (error) {
+    return {
+      ok: true,
+      publishId: init.publish_id,
+      status: "UNKNOWN",
+      note: "TikTok accepted the draft request, but its status could not be checked. NOVA saved the publish ID and will not send a duplicate.",
+      uncertain: true
+    };
+  }
+}
+
 export async function queryTikTokPublishStatus(publishId) {
   if (!publishId || typeof publishId !== "string" || publishId.length > 200) throw Object.assign(new Error("A valid TikTok publish ID is required."), { statusCode: 400 });
   const token = await getTikTokAccessToken();
