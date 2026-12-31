@@ -195,6 +195,12 @@ export async function queryTikTokCreatorInfo() {
 export async function publishTikTokVideo(item, options = {}) {
   if (options.consent !== true) throw Object.assign(new Error("Explicit confirmation is required before sending this video to TikTok."), { statusCode: 400 });
   if (!item?.id) throw Object.assign(new Error("A valid NOVA queue item is required."), { statusCode: 400 });
+  const connection = await readConnection();
+  if (!connection) throw Object.assign(new Error("Connect a TikTok account to NOVA first."), { statusCode: 409 });
+  const scopes = String(connection.tokens.scope || "").split(",").filter(Boolean);
+  if (!scopes.includes("video.publish")) {
+    throw Object.assign(new Error("The connected TikTok account has not granted video.publish. Reconnect TikTok and approve Direct Post permission before publishing."), { statusCode: 403, tiktokCode: "scope_not_authorized" });
+  }
   const videoUrl = await getTikTokVideoUrl(item.id);
   if (!videoUrl) throw Object.assign(new Error("This queue item has no attached video."), { statusCode: 400 });
   const token = await getTikTokAccessToken();
@@ -223,14 +229,27 @@ export async function publishTikTokVideo(item, options = {}) {
     }
   });
   if (!init.publish_id) throw new Error("TikTok did not return a publish ID after accepting the video URL.");
-  const status = await apiJson("/v2/post/publish/status/fetch/", token, { publish_id: init.publish_id });
-  return {
-    ok: ["PUBLISH_COMPLETE", "PROCESSING_UPLOAD", "PROCESSING_DOWNLOAD", "SEND_TO_USER_INBOX"].includes(status.status),
-    publishId: init.publish_id,
-    status: status.status || "PROCESSING",
-    note: status.status === "PUBLISH_COMPLETE" ? "TikTok confirmed the video was published." : "TikTok accepted the video URL. Processing may continue; check the TikTok publish status before retrying.",
-    uncertain: !["PUBLISH_COMPLETE"].includes(status.status)
-  };
+  // Persist the accepted publish ID before polling status so a transient status API
+  // failure can never cause NOVA to submit the same public post a second time.
+  if (typeof options.onAccepted === "function") await options.onAccepted(init.publish_id);
+  try {
+    const status = await apiJson("/v2/post/publish/status/fetch/", token, { publish_id: init.publish_id });
+    return {
+      ok: ["PUBLISH_COMPLETE", "PROCESSING_UPLOAD", "PROCESSING_DOWNLOAD"].includes(status.status),
+      publishId: init.publish_id,
+      status: status.status || "PROCESSING",
+      note: status.status === "PUBLISH_COMPLETE" ? "TikTok confirmed the video was published." : "TikTok accepted the video URL. Processing may continue; check the TikTok publish status before retrying.",
+      uncertain: status.status !== "PUBLISH_COMPLETE"
+    };
+  } catch {
+    return {
+      ok: true,
+      publishId: init.publish_id,
+      status: "UNKNOWN",
+      note: "TikTok accepted the public-post request, but its status could not be checked. NOVA saved the publish ID and will not submit a duplicate.",
+      uncertain: true
+    };
+  }
 }
 export async function uploadTikTokDraft(item, options = {}) {
   if (options.consent !== true) throw Object.assign(new Error("Explicit confirmation is required before sending this video to the TikTok inbox."), { statusCode: 400 });
