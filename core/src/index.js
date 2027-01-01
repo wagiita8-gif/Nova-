@@ -344,13 +344,27 @@ async function renderAutonomousFilm(idea) {
       storyEpisodeId: story.episode.id,
     });
   } else {
+    // Non-episode videos also cast from the persistent Studio character library.
+    let seriesList = await studioStory.listSeries("nova_media");
+    if (!seriesList.length) {
+      const starter = await studioStory.createFromTemplate("fruit_drama", "nova_media");
+      seriesList = [starter.series];
+    }
+    const series = seriesList.find((entry) => entry.status === "active") || seriesList[0];
+    storyBible = await studioStory.storyBible(series.id);
     const treatment = idea.videoBrief || idea.caption || idea.title;
     const direction = contentType === "brand_demo"
-      ? "Create a specific, honest NOVA capability demonstration. Use a short character-led problem/solution scene: show the problem, dramatize the relevant capability, then show the result. Use NOVA's recurring fruit characters as presenters/actors where helpful. Never depict features that are not stated in the supplied post."
+      ? "Create a specific, honest NOVA capability demonstration. Use a short character-led problem/solution scene: show the problem, dramatize the relevant capability, then show the result. Never depict features that are not stated in the supplied post."
       : contentType === "behind_the_scenes"
         ? "Create an honest, character-led behind-the-scenes explanation of the stated NOVA workflow. Show the steps visually; do not invent access, integrations, or completed work."
-        : "Create a useful, entertaining mini-explainer with recurring fruit characters. Teach one clear idea through a tiny story, not a sales pitch.";
-    prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction} Use a strong first-second hook, 2 to 4 connected scenes, expressive character acting, distinct dialogue voices assigned consistently to each speaking character, meaningful visual action and a memorable ending. Every on-screen character speaks their own dialogue; narration is optional and must never replace character dialogue. Do not make every scene a NOVA advertisement. Keep it under 40 seconds and family-friendly.`;
+        : "Create a useful, entertaining mini-explainer. Teach one clear idea through a tiny story, not a sales pitch.";
+    const supportedCast = storyBible.characters.filter((c) => ["fruit", "person", "robot"].includes(c.appearance?.kind));
+    if (!supportedCast.length) throw new Error(`The Studio character library for "${series.title}" has no currently renderable characters. Add a fruit, person or robot character before generating videos.`);
+    const castBrief = supportedCast.map((c) => `- ${c.name} (${c.role || "character"}): ${JSON.stringify(c.appearance)}; personality: ${(c.personality?.traits || []).join(", ")}; speech: ${c.personality?.speech || "natural"}; catchphrase: ${c.personality?.catchphrase || "none"}`).join("\n");
+    prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction}
+MANDATORY CAST — choose only from these existing NOVA Studio library characters, preserving their names, appearances and personalities:
+${castBrief}
+Choose the characters that best serve this story; use human-like people, fruit or robots as appropriate. Do not invent new cast members or change their established appearance. Use 1 to ${Math.min(4, supportedCast.length)} characters. Give each speaking character distinct dialogue and a distinct voice. Every on-screen character speaks their own dialogue; narration is optional and must never replace character dialogue. Use a strong first-second hook, 2 to 4 connected scenes, expressive acting, meaningful visual action and a memorable ending. Keep it under 40 seconds and family-friendly.`;
   }
 
   let saved;
@@ -360,18 +374,22 @@ async function renderAutonomousFilm(idea) {
     saved = { id: idea.studioFilmId };
   } else {
     const film = await directFilm(prompt);
-    if (storyEpisode && storyBible) {
-      const recurring = storyBible.characters;
+    if (storyBible) {
+      const recurring = storyBible.characters.filter((c) => ["fruit", "person", "robot"].includes(c.appearance?.kind));
       const byName = new Map(recurring.map((c) => [c.name.toLowerCase(), c]));
-      film.cast = film.cast.map((member) => {
-        const established = byName.get(String(member.name || "").toLowerCase());
-        if (!established) throw new Error(`Studio story continuity error: "${member.name}" is not a character in "${storyBible.series.title}".`);
+      const castAssignments = film.cast.map((member, index) => {
+        const established = byName.get(String(member.name || "").toLowerCase())
+          || (!storyEpisode ? recurring[index % recurring.length] : null);
+        if (!established) throw new Error(`Studio story continuity error: "${member.name}" is not a renderable character in "${storyBible.series.title}".`);
         return { ...member, name: established.name, appearance: established.appearance };
       });
-      const usedNames = new Set(film.cast.map((member) => member.name.toLowerCase()));
-      const missing = [...new Set((storyEpisode.script?.scenes || []).flatMap((scene) => scene.lines || []).map((line) => line.character).filter((name) => name !== "Narrator"))]
-        .filter((name) => !usedNames.has(name.toLowerCase()));
-      if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
+      film.cast = castAssignments;
+      if (storyEpisode) {
+        const usedNames = new Set(film.cast.map((member) => member.name.toLowerCase()));
+        const missing = [...new Set((storyEpisode.script?.scenes || []).flatMap((scene) => scene.lines || []).map((line) => line.character).filter((name) => name !== "Narrator"))]
+          .filter((name) => !usedNames.has(name.toLowerCase()));
+        if (missing.length) throw new Error(`Studio episode omitted recurring characters: ${missing.join(", ")}.`);
+      }
     }
     saved = await studioFilms.save(film, "owner");
     if (idea.id) await queue.update(idea.id, { studioFilmId: saved.id });
