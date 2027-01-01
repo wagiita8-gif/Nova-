@@ -360,7 +360,7 @@ async function renderAutonomousFilm(idea) {
         : "Create a useful, entertaining mini-explainer. Teach one clear idea through a tiny story, not a sales pitch.";
     const supportedCast = storyBible.characters.filter((c) => ["fruit", "person", "robot"].includes(c.appearance?.kind));
     if (!supportedCast.length) throw new Error(`The Studio character library for "${series.title}" has no currently renderable characters. Add a fruit, person or robot character before generating videos.`);
-    const castBrief = supportedCast.map((c) => `- ${c.name} (${c.role || "character"}): ${JSON.stringify(c.appearance)}; personality: ${(c.personality?.traits || []).join(", ")}; speech: ${c.personality?.speech || "natural"}; catchphrase: ${c.personality?.catchphrase || "none"}`).join("\\n");
+    const castBrief = supportedCast.map((c) => `- ${c.name} (${c.role || "character"}): ${JSON.stringify(c.appearance)}; personality: ${(c.personality?.traits || []).join(", ")}; speech: ${c.personality?.speech || "natural"}; catchphrase: ${c.personality?.catchphrase || "none"}`).join("\n");
     prompt = `Create a concise voiced animated 9:16 social video for NOVA Media. Content format: ${contentType}. Post title: ${idea.title}. Audience caption: ${idea.caption}. Creative treatment: ${treatment}. ${direction}
 MANDATORY CAST — choose only from these existing NOVA Studio library characters, preserving their names, appearances and personalities:
 ${castBrief}
